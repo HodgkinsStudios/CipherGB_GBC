@@ -1,10 +1,10 @@
 # CipherGB_GBC v0.1 — Release Notes
 
-**Status:** release candidate / experimental preview (not published as a GitHub Release).
+**Status:** v0.1 experimental source preview.
 
 ## Overview
 
-CipherGB_GBC v0.1 is the initial public-facing source release candidate of HodgkinsStudios' Nintendo Game Boy and Game Boy Color emulator for Linux/X11, written in C++17. Its two model-specific shared cores share implementation source while providing separate C ABIs behind one frontend.
+CipherGB_GBC v0.1 is the initial source release of HodgkinsStudios' Nintendo Game Boy and Game Boy Color emulator for Linux/X11, written in C++17. Its two model-specific shared cores share implementation source while providing separate C ABIs behind one frontend.
 
 ## Included
 
@@ -14,7 +14,7 @@ CipherGB_GBC v0.1 is the initial public-facing source release candidate of Hodgk
 - CMake and Code::Blocks source projects; fast production-only build and full CTest build/run scripts.
 - Evidence-backed subsystem audit, per-test baseline records, architecture and user/build instructions.
 - HodgkinsStudios CipherGB_GBC emblem in repository assets and README.
-- GitHub Actions Ubuntu build/test workflow (runs only after publishing to a GitHub repository).
+- GitHub Actions Ubuntu build/test workflow.
 
 ## Verification status
 
