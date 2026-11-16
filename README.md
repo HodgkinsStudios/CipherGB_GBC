@@ -5,7 +5,7 @@
 
   **A Game Boy and Game Boy Color emulator for Linux**
 
-  **HodgkinsStudios** · **v0.1 (experimental release candidate)** · **C++17**
+  **HodgkinsStudios** · **v0.1 (experimental preview)** · **C++17**
 
   [Getting started](#getting-started) · [Features](#features) · [Accuracy and testing](#accuracy-and-testing) · [Documentation](#documentation)
 </div>
@@ -118,7 +118,7 @@ Full, separate DMG/CGB assessments appear in the [system completeness and accura
 | [System completeness and accuracy audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md) | Evidence-based subsystem assessments and known inaccuracies |
 | [v0.1 release notes](docs/RELEASE_NOTES_v0.1.md) | Version scope and known limitations |
 | [Development history](docs/DEVELOPMENT_HISTORY.md) | Concise engineering milestones |
-| [Release readiness](docs/RELEASE_READINESS.md) | Final pre-publication review and remaining legal/compatibility checks |
+| [Release readiness](docs/RELEASE_READINESS.md) | Historical pre-publication review and outstanding legal/compatibility checks |
 | [Contributing](CONTRIBUTING.md) | Bug reports, development practices and test criteria |
 
 ## Project status and legal notice
@@ -127,4 +127,4 @@ This is an **independent, unofficial** HodgkinsStudios project; it is **not affi
 
 **License:** no open-source license has been selected in the source checkpoint. A license and any third-party attributions need the rights holder's explicit approval before public release; do not assume permission to redistribute this code or the artwork. See [Legal and attribution review](docs/LEGAL_AND_ATTRIBUTION.md).
 
-*Created by HodgkinsStudios · CipherGB_GBC v0.1 development branch.*
+*Created by HodgkinsStudios · CipherGB_GBC v0.1 experimental source preview.*
