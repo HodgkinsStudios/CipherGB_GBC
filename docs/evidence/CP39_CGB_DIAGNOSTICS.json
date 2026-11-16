@@ -1,0 +1,58 @@
+[
+  {
+    "rom": "bg_oam_priority.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": true,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "hblank_vram_dma.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": false,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "key0_lock_after_boot.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": false,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "mbc_oob_sram_mbc1.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": false,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "mbc_oob_sram_mbc3.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": false,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "mbc_oob_sram_mbc5.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": false,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "oam_internal_priority.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": true,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  },
+  {
+    "rom": "ppu_disabled_state.gbc",
+    "executed_240_frames": true,
+    "invalid_opcodes": 0,
+    "nonuniform_framebuffer": false,
+    "accuracy_verdict": "INCONCLUSIVE (requires visual/reference criteria)"
+  }
+]

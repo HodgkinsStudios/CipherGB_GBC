@@ -1,0 +1,56 @@
+# CMake and generated binaries
+/build/
+/built/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/CTestTestfile.cmake
+/Testing/
+/compile_commands.json
+*.o
+*.obj
+*.d
+*.a
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+
+# Code::Blocks / IDE state (keep .cbp and .workspace source files)
+*.layout
+*.depend
+*.cbTemp
+*.cbp.user
+*.workspace.user
+.idea/
+.vscode/
+
+# Generated data, personal settings, debugger logs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+*.tmp
+*.bak
+*.swp
+*.core
+core
+*.sav
+*.rtc
+*.srm
+*.state
+*.ss
+*.png.tmp
+
+# Do not accidentally commit games or firmware (logo image is tracked)
+*.gb
+*.gbc
+*.rom
+*.nes
+*.bin
+*.boot
+*.zip
+*.7z
+*.rar
+.DS_Store

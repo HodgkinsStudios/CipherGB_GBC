@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<CodeBlocks_workspace_file>
+<Workspace title="CipherGB_GBC — Created by Jacob Hodgkins">
+  <Project filename="CipherGB_Core.cbp" active="1" />
+  <Project filename="CipherGBC_Core.cbp" />
+  <Project filename="CipherGB_GBC.cbp"><Depends filename="CipherGB_Core.cbp" /><Depends filename="CipherGBC_Core.cbp" /></Project>
+</Workspace>
+</CodeBlocks_workspace_file>
