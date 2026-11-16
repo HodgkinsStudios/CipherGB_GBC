@@ -1,7 +1,7 @@
 # CipherGB_GBC — v0.1 GitHub Release Readiness
 
 **Project:** HodgkinsStudios CipherGB_GBC  
-**Status:** source repository prepared, **public release not yet published**  
+**Status:** v0.1 source release prepared; final publication status is shown on the [GitHub Releases page](https://github.com/HodgkinsStudios/CipherGB_GBC/releases)  
 **Source lineage:** CP38 verified → CP39 cleaned and audited → CP40 GitHub packaging
 
 ## Repository-preparation checklist
@@ -11,8 +11,8 @@
 | Repository branding | **Prepared** | `assets/CipherGB_GBC_Logo.png` displayed at top of `README.md` |
 | README and navigation | **Prepared** | Platform requirements, features, controls, builds, status and docs |
 | Developer documentation | **Prepared** | Architecture, user/build guide, verified accuracy audit and source test evidence |
-| Community/project docs | **Prepared** | `CHANGELOG.md`, `CONTRIBUTING.md`, bug-report template and v0.1 release notes |
-| CI configuration | **Prepared (not yet run on GitHub)** | `.github/workflows/linux-ci.yml`; invokes CMake, Xvfb and CTest |
+| Community/project docs | **Prepared** | `CONTRIBUTING.md`, bug-report template and v0.1 release notes (no ongoing changelog) |
+| CI configuration | **PASS on GitHub** | [Linux build and regression tests](https://github.com/HodgkinsStudios/CipherGB_GBC/actions/runs/43793944777); invokes CMake, Xvfb and CTest |
 | Production-only build | **Verified at CP40** | `bash scripts/build-emulator.sh`; builds application and two shared libraries only |
 | Full internal test baseline | **53/53 at CP39 and CP40** | Preserved verification summary and CTest source; CP40 recheck recorded below |
 | External test baseline | **Bounded** | Blargg 11/11; Mooneye selected acceptance 51/60; selected PPU/OAM 15/15; no blanket accuracy claim |
@@ -20,7 +20,7 @@
 | Hardware source preservation | **Verified at CP39** | CP38→CP39 source byte-identical; CP40 source-change audit recorded below |
 | Source license | **PENDING OWNER DECISION** | No license selected; do not assume redistribution authorization |
 | Artwork release rights | **PENDING OWNER REVIEW** | Brand/visual references require copyright/trademark publication review |
-| GitHub upload/tag/release | **Not performed** | No push, public repository creation, v0.1 tag or GitHub Release in this pass |
+| GitHub upload/tag/release | **Source uploaded; release prepared** | Main branch is public; consult [GitHub Releases](https://github.com/HodgkinsStudios/CipherGB_GBC/releases) for the live tag/publication status |
 
 ## Accuracy disclosures required at release
 
@@ -35,7 +35,7 @@
 1. Obtain an explicit source **license** decision and add `LICENSE` after checking third-party contributions.
 2. Review redistribution of the supplied logo and any third-party characters, handheld trademarks or visual details; confirm permission or substitute cleared artwork.
 3. Review dependency and test-sample attributions. Do **not** include commercial ROMs or unauthorized BIOS data.
-4. When authorized, publish the clean repository contents, run GitHub Actions and check its results, and only then create a `v0.1` release/tag if desired.
+4. The clean source was uploaded, and GitHub Actions passed on main. Confirm the `v0.1` tag and release metadata on the live GitHub Releases page.
 5. Do not publish compiled Ubuntu binaries until they have been independently checked for runtime library resolution on the intended distribution.
 
 ## Verification evidence
@@ -49,7 +49,7 @@
 |---|---|---|
 | Full-build script (`scripts/build-all.sh`) | **PASS** | Both C++17 shared cores, X11 frontend, all test targets compiled; 53/53 CTest PASS |
 | Production-only build (`scripts/build-emulator.sh`) | **PASS** | Built only `CipherGB_GBC` and its two required shared-core libraries |
-| GitHub CI equivalent (`xvfb-run -a ctest --test-dir build/test --output-on-failure`) | **PASS** | 53/53 CTest; actual GitHub-hosted workflow remains unrun |
+| GitHub CI equivalent (`xvfb-run -a ctest --test-dir build/test --output-on-failure`) | **PASS** | 53/53 CTest at CP40; GitHub-hosted workflow subsequently completed successfully |
 | X11 GUI (`scripts/smoke_cp32_gui.sh`) | **PASS** | 5/5 X11 integration checks under Xvfb |
 | GB/GBC ZIP and battery save (`scripts/smoke_zip_roms.sh`) | **PASS** | 2/2 synthetic ROMs, proper core selection and 8192-byte battery files |
 | Hardware and C ABI diff against CP39 | **UNCHANGED** | `src/`, `include/`, `tests/` byte-identical to CP39 |
