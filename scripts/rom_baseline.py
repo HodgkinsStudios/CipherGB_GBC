@@ -35,7 +35,7 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     archive = pathlib.Path(sys.argv[1])
-    report = pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else ROOT/'docs/ROM_BASELINE.md'
+    report = pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else ROOT/'build/reports/ROM_BASELINE.md'
     tests = []
     with tempfile.TemporaryDirectory(prefix='ciphergb_baseline_') as directory:
         with zipfile.ZipFile(archive) as z:

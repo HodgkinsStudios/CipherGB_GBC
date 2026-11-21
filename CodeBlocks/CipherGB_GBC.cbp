@@ -21,12 +21,12 @@
     </Compiler>
     <Linker>
      <Add option="-Wl,-rpath,'$$ORIGIN'" />
-     <Add library="X11" /><Add library="dl" /><Add library="CipherGB_Core" /><Add library="CipherGBC_Core" />
+     <Add library="X11" /><Add library="z" /><Add library="dl" /><Add library="CipherGB_Core" /><Add library="CipherGBC_Core" />
      <Add directory="../built" />
     </Linker>
    </Target>
   </Build>
-  <Unit filename="../src/frontend/Main.cpp" /><Unit filename="../src/frontend/Controls.cpp" /><Unit filename="../src/frontend/AudioOutput.cpp" /><Unit filename="../src/frontend/Gamepad.cpp" /><Unit filename="../src/frontend/FileDialog.cpp" />
+  <Unit filename="../src/frontend/Main.cpp" /><Unit filename="../src/frontend/RomArchive.cpp" /><Unit filename="../src/frontend/Controls.cpp" /><Unit filename="../src/frontend/AudioOutput.cpp" /><Unit filename="../src/frontend/Gamepad.cpp" /><Unit filename="../src/frontend/FileDialog.cpp" />
   <Extensions><code_completion /><envvars /></Extensions>
  </Project>
 </CodeBlocks_project_file>

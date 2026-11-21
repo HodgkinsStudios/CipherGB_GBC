@@ -15,7 +15,7 @@ def run(entry):
 
 def main():
     if len(sys.argv)<2:raise SystemExit('Usage: ppu_dma_baseline.py test_archive.zip [report.md]')
-    output=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else ROOT/'docs/PPU_DMA_BASELINE.md'
+    output=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else ROOT/'build/reports/PPU_DMA_BASELINE.md'
     with tempfile.TemporaryDirectory(prefix='ciphergb_ppu_') as temp:
         candidates=[]
         with zipfile.ZipFile(sys.argv[1]) as z:
@@ -27,6 +27,7 @@ def main():
     passed=sum(1 for _,v in result if v=='PASS')
     lines=['# extra PPU and OAM DMA acceptance baseline','Created by Jacob Hodgkins','',f'Input: `{pathlib.Path(sys.argv[1]).name}` (not redistributed).','Forced DMG post-boot, 500 frames per ROM. PASS means the expected register signature; other results are inconclusive until individually diagnosed.','',f'**PASS signatures: {passed}/{len(result)}**','','| ROM | Result |','|---|---|']
     lines.extend(f'| `{a}` | {b} |' for a,b in result)
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text('\n'.join(lines)+'\n')
     print('PPU+OAM-DMA:',passed,'/',len(result),'PASS signatures')
     print('Report:',output)

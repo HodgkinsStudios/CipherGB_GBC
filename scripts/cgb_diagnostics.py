@@ -24,4 +24,6 @@ for n in NAMES:
   row={'rom':n,'accuracy_verdict':'TIMEOUT'}
  results.append(row)
 print(json.dumps(results,indent=2))
-(ROOT/'docs/CGB_DIAGNOSTICS.json').write_text(json.dumps(results,indent=2)+'\n')
+output=ROOT/'build/reports/CGB_DIAGNOSTICS.json'
+output.parent.mkdir(parents=True, exist_ok=True)
+output.write_text(json.dumps(results,indent=2)+'\n')

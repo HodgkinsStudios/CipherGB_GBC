@@ -62,6 +62,16 @@ private:
  bool loaded_=false;
  uint8_t buttons_=0, prev_joyp_=0x0f;
  uint64_t frames_=0,cycles_=0,ppu_cycles_=0;
+#ifdef CIPHER_DMG_TICK_TRACE
+ // Recorder-only CPU bus metadata, never present in production core layouts.
+ char dmg_trace_bus_op_='-'; // F fetch, R read, W write, I internal cycle
+ uint16_t dmg_trace_bus_addr_=0;
+ uint8_t dmg_trace_bus_value_=0, dmg_trace_irq_at_poll_=0;
+ unsigned dmg_trace_bus_phase_=0;
+ bool dmg_trace_bus_sampled_=false, dmg_trace_fetch_=false;
+ void dmg_trace_bus_begin(char op,uint16_t addr);
+ void dmg_trace_bus_sample(uint8_t value);
+#endif
  uint32_t invalid_opcodes_=0;
  static constexpr unsigned kAudioRate=32768;
  static constexpr size_t kAudioBuffer=32768;
@@ -176,6 +186,12 @@ private:
  // First line following LCDC.7 OFF->ON reports STAT mode 0 during the
  // 80-dot OAM search; later lines report mode 2 normally.
  bool dmg_first_lcd_scanline_=false;
+ // On a boot-ROM-bypassed DMG, STAT initially reports VBlank until
+ // the first LCD oscillator phase reaches its OAM scan.
+ int dmg_poweron_delay_=0;
+ int dmg_stat_read_delay_=0;
+ bool dmg_boot_phase_active_=false;
+ uint8_t dmg_stat_last_mode_=0;
  void dmg_obj_fetch_commit();
 #endif
  bool cgb_window_y_triggered_=false;
@@ -209,11 +225,17 @@ private:
  void ppu_invalidate_cgb_fetch();
  struct PpuSprite { int x=0,y=0,index=0; uint8_t tile=0,attr=0; std::array<uint8_t,8> pixels{}; bool fetched=false; };
  std::array<PpuSprite,10> ppu_sprites_{};
+#ifndef CIPHER_ENABLE_CGB
+ uint64_t dmg_oam_preedge_tcycle_=UINT64_MAX;
+#endif
  bool stat_line_=false,lcd_prev_=false;
  CpuState cpu_;
  // CP05: charge CPU bus cycles at the actual read/write access, rather than
  // deferring every hardware event until the end of an instruction.
  unsigned cpu_bus_tcycles_=0;
+#ifndef CIPHER_ENABLE_CGB
+ void dmg_oam_corruption(bool cpu_write);
+#endif
  uint8_t cpu_read(uint16_t address);
  void cpu_write(uint16_t address,uint8_t value);
  void cpu_idle(unsigned tcycles=4);

@@ -1,29 +1,24 @@
 # Contributing to CipherGB_GBC
 
-Thank you for helping improve GB/GBC emulation. **v0.1 is an experimental preview**; accuracy improvements should be reproducible and avoid game-specific workarounds.
+Thank you for helping improve DMG and CGB emulation. **v0.2 remains an experimental source preview.** Changes should be model-correct and backed by independent, reproducible tests, not game-specific workarounds.
 
-## Report a bug
+## Report an issue
 
-Explain whether the issue concerns **DMG (original Game Boy)** or **CGB (Game Boy Color)**. Include your Linux distribution, compiler, build type, exact menu/input steps, expected behavior, observed behavior and relevant logs. For rendering/timing errors, specify the test ROM name, hardware revision it targets, and an explicit PASS/FAIL or image oracle if known. Do **not** attach commercial ROMs, BIOS dumps, saves containing private data or proprietary test files without rights to share them.
+Provide the affected model (DMG or CGB), exact ROM/test title and permitted test ROM checksum (not the commercial ROM), OS/processor, build type, reproduction steps, actual and expected behavior, and any serial/STAT/PPU screenshots or trace evidence. For timed tests, give the hardware revision, test oracle and frame or T-clock budget.
 
-## Build and verify locally
+Do not upload third-party copyrighted ROMs, boot ROMs, BIOS files, save files with private content, or credentials.
+
+## Development and review
 
 ```bash
-bash scripts/build-emulator.sh   # normal GUI and both cores
-bash scripts/build-all.sh        # GUI, internal tests, CTest
+bash scripts/build-emulator.sh
+bash scripts/build-all.sh
 ```
 
-The core libraries are separated at compile time: `CipherGB_Core` is DMG and `CipherGBC_Core` is CGB. Common sources live in `src/common/`; the frontend lives in `src/frontend/`. Avoid modifying the other core's behavior accidentally. See [Architecture](docs/ARCHITECTURE.md), [Build guide](docs/BUILD_AND_TEST.md) and the [hardware audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md).
+The two cores have distinct ABIs. Preserve model-specific DMA, CPU, timer, PPU, serial and APU semantics. For timing corrections, add independent regression tests and run both CTest configurations. Where an external ROM oracle exists, rerun it on the intended hardware model and compare all previously passing ROMs. Visual differences and missing pass signatures are *not* automatically confirmed failures.
 
-## Change expectations
+See [Architecture](docs/ARCHITECTURE.md), [Build and testing](docs/BUILD_AND_TEST.md) and [System audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md).
 
-- Prefer model-correct CPU/PPU/APU/MMU fixes over game-specific conditions.
-- Preserve DMG and CGB differences and their public C ABIs.
-- Add targeted regression coverage for every timing or state-machine correction.
-- Run the full internal suite and, where relevant, a matching external ROM subset with the expected model and pass criteria.
-- Describe any non-passing or inconclusive test results precisely; do not claim 100% accuracy from internal tests.
-- Do not commit compiled outputs, ROMs, saves, BIOS files, temporary captures or unrelated checkpoint archives.
+## Legal note
 
-## Licensing before accepting contributions
-
-The project owner has **not selected a public source license yet**. Please coordinate permission and contribution terms with the project owner before sending code intended for public redistribution.
+The project owner has not selected a public source license. Coordinate contribution permission and reuse terms with the owner before submitting code for redistribution.

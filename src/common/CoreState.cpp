@@ -1,5 +1,9 @@
 // CipherGB — Created by Jacob Hodgkins
 #include "CoreState.hpp"
+#ifdef CIPHER_DMG_TICK_TRACE
+#include <cstdio>
+#include <cstdlib>
+#endif
 #ifdef CIPHER_ENABLE_CGB
 #include "../gbc/DmgCompatPalettes.hpp"
 #endif
@@ -108,6 +112,9 @@ void Machine::reset(){
  ppu_dot_=0;ppu_line_=0;window_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_transfer_start_=92;ppu_transfer_end_=252;ppu_stall_ticks_=0;ppu_stalled_sprites_=0;ppu_window_stalled_=false;ppu_window_used_=false;cgb_window_y_triggered_=false;
 #ifndef CIPHER_ENABLE_CGB
  dmg_last_obj_tile_=-1;dmg_obj_fetch_pending_=0;dmg_window_y_triggered_=false;dmg_first_lcd_scanline_=false;
+ dmg_oam_preedge_tcycle_=UINT64_MAX;
+ dmg_poweron_delay_=(loaded_ && !boot_installed_)?58:0;
+ dmg_stat_read_delay_=0;dmg_stat_last_mode_=0;dmg_boot_phase_active_=(loaded_&&!boot_installed_);
 #endif
  ppu_invalidate_cgb_fetch();cgb_fifo_head_=cgb_fifo_count_=0;cgb_fetch_stage_=cgb_fetch_phase_=0;cgb_fifo_window_=false;cgb_obj_fifo_.fill({});cgb_obj_fetch_ticks_=0;cgb_obj_fetch_target_=-1;stat_line_=false;lcd_prev_=true;
  cpu_=CpuState{};
@@ -235,10 +242,42 @@ bool Machine::dma_blocks_cpu(uint16_t a) const {
  if(a==0xff46)return false;
  return true;
 }
+#ifndef CIPHER_ENABLE_CGB
+// The DMG OAM SRAM is shared with the PPU's 20-row, 8-byte OAM scanner.
+// CPU OAM access during mode 2 disrupts the row selected by the PPU,
+// independent of the CPU's FE00..FEFF address or the written byte.
+// Rows consist of four 16-bit words (Pan Docs OAM corruption research).
+void Machine::dmg_oam_corruption(bool cpu_write){
+ if(dma_access_ || !(io_[0x40]&0x80) || ppu_line_>=144 ||
+    (io_[0x41]&3)!=2 || ppu_dot_<2 || ppu_dot_>=80)return;
+ // The PPU preselects the next pair of OBJ entries after each two-dot
+ // entry read. Row n is on the bus from dot (4*n-2) through (4*n+1).
+ const unsigned row=(unsigned(ppu_dot_)+2u)/4u;
+ if(row==0 || row>=20)return;
+ const unsigned offset=row*8u;
+ const auto word=[&](unsigned at){return uint16_t(oam_[at]|(unsigned(oam_[at+1])<<8));};
+ const auto put=[&](unsigned at,uint16_t w){oam_[at]=uint8_t(w);oam_[at+1]=uint8_t(w>>8);};
+ const uint16_t a=word(offset),b=word(offset-8),c=word(offset-4);
+ const uint16_t first=cpu_write ? uint16_t(((a^c)&(b^c))^c) : uint16_t(b|(a&c));
+ std::array<uint8_t,6> prev{};
+ for(unsigned i=0;i<6;i++)prev[i]=oam_[offset-6+i];
+ put(offset,first);
+ for(unsigned i=0;i<6;i++)oam_[offset+2+i]=prev[i];
+}
+#endif
 uint8_t Machine::read(uint16_t a)const{
  if(dma_blocks_cpu(a))return 0xff;
+#ifndef CIPHER_ENABLE_CGB
+ if(!dma_access_ && a>=0xfe00 && a<0xff00)
+  const_cast<Machine*>(this)->dmg_oam_corruption(false);
+#endif
  if(!dma_access_ && (io_[0x40]&0x80)){
-  if(a>=0x8000&&a<0xa000&&((io_[0x41]&3)==3 ||
+#ifndef CIPHER_ENABLE_CGB
+  const bool dmg_mode3_release_hold=dmg_boot_phase_active_ && dmg_stat_read_delay_ && dmg_stat_last_mode_==3 && (io_[0x41]&3)==0;
+#else
+  const bool dmg_mode3_release_hold=false;
+#endif
+  if(a>=0x8000&&a<0xa000&&((io_[0x41]&3)==3 || dmg_mode3_release_hold ||
        (!kColorBuild && (io_[0x41]&3)==2 && ppu_dot_>=79)))return 0xff;
   // DMG OAM reads stay blocked throughout mode 2, including its last four
   // dots, even though OAM writes have a distinct late-mode-2 unlock phase.
@@ -246,7 +285,7 @@ uint8_t Machine::read(uint16_t a)const{
   // The CGB bus ownership path is unchanged.
   if(a>=0xfe00&&a<0xfea0&&(
       ((io_[0x41]&3)>=2 && kColorBuild) ||
-      (!kColorBuild && (io_[0x41]&3)>=2) ||
+      (!kColorBuild && (io_[0x41]&3)>=2) || dmg_mode3_release_hold ||
       (!kColorBuild && ppu_dot_==455 && ppu_line_<144)))return 0xff;
  }
  if(boot_mapped_&&a<0x100)return boot_rom_[a];
@@ -323,7 +362,11 @@ uint8_t Machine::read(uint16_t a)const{
  if(r==0)return raw_joyp();
  if(r==0x02)return color_mode_?uint8_t(0x7c|(io_[r]&0x83)):uint8_t(0x7e|(io_[r]&0x81));
  if(r==4)return uint8_t(div_counter_>>8);
+ #ifndef CIPHER_ENABLE_CGB
+ if(r==0x41)return uint8_t((io_[r]&~3u)|0x80u|((dmg_boot_phase_active_&&dmg_stat_read_delay_)?dmg_stat_last_mode_:(io_[r]&3)));
+#else
  if(r==0x41)return uint8_t(io_[r]|0x80);
+#endif
  if(r==0x44)return io_[r];
  if((r>=0x4d&&r<=0x4f)||(r>=0x51&&r<=0x56)||(r>=0x68&&r<=0x6c)||r==0x70)return 0xff;
  if(r==0x07)return uint8_t(io_[r]|0xf8);
@@ -333,10 +376,18 @@ uint8_t Machine::read(uint16_t a)const{
 }
 void Machine::write(uint16_t a,uint8_t v){
  if(dma_blocks_cpu(a))return;
+#ifndef CIPHER_ENABLE_CGB
+ if(!dma_access_ && a>=0xfe00 && a<0xff00)dmg_oam_corruption(true);
+#endif
  if(!dma_access_ && (io_[0x40]&0x80)){
-  if(a>=0x8000&&a<0xa000&&(io_[0x41]&3)==3)return;
+#ifndef CIPHER_ENABLE_CGB
+  const bool dmg_mode3_release_hold=dmg_boot_phase_active_ && dmg_stat_read_delay_ && dmg_stat_last_mode_==3 && (io_[0x41]&3)==0;
+#else
+  const bool dmg_mode3_release_hold=false;
+#endif
+  if(a>=0x8000&&a<0xa000&&((io_[0x41]&3)==3 || dmg_mode3_release_hold))return;
   // The same late-mode-2 OAM bus opening applies to CPU writes.
-  if(a>=0xfe00&&a<0xfea0&&(io_[0x41]&3)>=2 &&
+  if(a>=0xfe00&&a<0xfea0&&((io_[0x41]&3)>=2 || dmg_mode3_release_hold) &&
      !(!kColorBuild && (io_[0x41]&3)==2 && ppu_dot_>=76))return;
  }
  if(a<0x8000){
@@ -466,6 +517,7 @@ void Machine::write(uint16_t a,uint8_t v){
   // DMG window trigger is cleared on an LCD power transition, but not
   // when merely toggling the window-enable bit.
   if(was!=bool(v&0x80))dmg_window_y_triggered_=false;
+  if(was!=bool(v&0x80))dmg_boot_phase_active_=false;
 #endif
   // HBlank DMA cannot await a new HBlank once LCD output is disabled.
   // Complete the remaining blocks as continuous VRAM DMA.
@@ -478,9 +530,11 @@ void Machine::write(uint16_t a,uint8_t v){
   if(was&&!(v&0x80)){ppu_dot_=0;ppu_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_window_used_=false;cgb_window_y_triggered_=false;ppu_invalidate_cgb_fetch();io_[0x44]=0;io_[0x41]&=0xfc;window_line_=0;stat_line_=false;screen_.fill(0xffffffffu);}else if(!was&&(v&0x80)){ppu_dot_=0;ppu_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_window_used_=false;cgb_window_y_triggered_=false;ppu_invalidate_cgb_fetch();io_[0x44]=0;io_[0x41]=(io_[0x41]&0xfc)|2;update_stat();}return;
 #else
   if(was&&!(v&0x80)){
+   dmg_poweron_delay_=0;
    dmg_first_lcd_scanline_=false;
    ppu_dot_=0;ppu_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_window_used_=false;cgb_window_y_triggered_=false;ppu_invalidate_cgb_fetch();io_[0x44]=0;io_[0x41]&=0xfc;window_line_=0;stat_line_=false;screen_.fill(0xffffffffu);
   }else if(!was&&(v&0x80)){
+   dmg_poweron_delay_=0;
    // The LY=LYC bit was retained while the comparator clock was stopped.
    // If it is still true when the LCD restarts, no new rising comparator
    // edge occurred; do not invent a fresh STAT interrupt on LCDC enable.
@@ -496,16 +550,37 @@ void Machine::write(uint16_t a,uint8_t v){
 #endif
  }
  if(r==0x41){
-  // Original DMG STAT-write quirk: for roughly one M-cycle, interrupt
-  // enables behave as if all sources were selected. This can generate a
-  // rising STAT line in modes 0/1/2 or on LY coincidence, even if the
-  // written value disables every source. CGB silicon lacks this quirk,
-  // including when it is running a monochrome cartridge.
-  if(!kColorBuild && (io_[0x40]&0x80) && !stat_line_ &&
-     (((io_[0x41]&3)!=3)||(io_[0x44]==io_[0x45])))
-   request_interrupt(1);
+  // DMG STAT write-edge qualification. Clearing every STAT interrupt-select
+  // bit can still produce a momentary interrupt pulse (the STAT-write quirk).
+  // When a write selects a real source, however, use that source's actual
+  // mode/coincidence state via update_stat(), not a second fabricated
+  // all-sources pulse. Otherwise enabling HBlank/OAM/LYC while the source
+  // is inactive leaves IF pending too early (GBMicrotest hardware probes).
+  // This models the observed source-level edge; asynchronous pin glitches
+  // still need independent electrical-level investigation.
+#ifndef CIPHER_ENABLE_CGB
+  const unsigned stat_mode = io_[0x41] & 3;
+  const bool stat_write_source = (stat_mode == 0 || stat_mode == 1 ||
+      (stat_mode == 2 && ppu_dot_ >= 4) || io_[0x44] == io_[0x45]);
+  const bool no_sources_selected = (v & 0x78) == 0;
+  if ((io_[0x40] & 0x80) && !stat_line_ && no_sources_selected && stat_write_source)
+    request_interrupt(1);
+#endif
+#ifndef CIPHER_ENABLE_CGB
+  // The DMG mode-2 STAT interrupt source is clocked by the PPU mode edge.
+  // Enabling OAM-only IRQ selection in the middle of mode 2 must not
+  // manufacture a new mode-entry edge. Other sources still update.
+  const bool defer_oam_select=(io_[r]&0x20)==0 && (v&0x78)==0x20 && (io_[r]&3)==2;
+#else
+  const bool defer_oam_select=false;
+#endif
   io_[r]=(io_[r]&7)|(v&0x78);
-  update_stat();return;
+  if(defer_oam_select){
+    io_[r]&=uint8_t(~0x20u);
+    update_stat();
+    io_[r]|=0x20;
+  }else update_stat();
+  return;
  }
  if(r==0x44)return;
  if(r==0x50){if(v)boot_mapped_=false;io_[r]=v;return;}
@@ -766,6 +841,39 @@ void Machine::tick(unsigned n,bool clock_frozen){
    if(++rtc_subticks_==4194304){rtc_subticks_=0;rtc_second();}
   }
   ++cycles_;
+#ifdef CIPHER_DMG_TICK_TRACE
+  // Track T1..T4 of the CPU transaction driving this clock. During STOP
+  // and DMA-generated clocks these fields describe the most recent bus
+  // transaction; no fabricated CPU bus read is implied.
+  if(dmg_trace_bus_phase_<4)++dmg_trace_bus_phase_;
+  // Diagnostic-only 1-T-clock observation. No writes to emulated state, and
+  // this code does not exist in production GB/GBC builds. The CSV captures
+  // post-dot signal levels; tcycle is the number of elapsed CPU clocks.
+  struct TraceOutput {
+    std::FILE* file=nullptr;
+    uint64_t begin=0,end=0;
+    TraceOutput(){
+      const char* path=std::getenv("CIPHER_DMG_TTRACE_FILE");
+      if(!path || !*path)return;
+      if(const char* start=std::getenv("CIPHER_DMG_TTRACE_START"))begin=std::strtoull(start,nullptr,0);
+      if(const char* stop=std::getenv("CIPHER_DMG_TTRACE_END"))end=std::strtoull(stop,nullptr,0);
+      file=std::fopen(path,"w");
+      if(file)std::fputs("tcycle,pc,a,ime,halted,ly,ppu_line,dot,stat_mode,stat_irq_line,if,ie,pixel_x,transfer_end,bus_kind,bus_addr,bus_phase,bus_sampled,bus_value,irq_at_instruction_poll\n",file);
+    }
+    ~TraceOutput(){if(file)std::fclose(file);}
+  };
+  static TraceOutput out;
+  if(out.file && cycles_>=out.begin && (out.end==0 || cycles_<=out.end)){
+    std::fprintf(out.file,"%llu,%04x,%02x,%d,%d,%u,%d,%d,%u,%d,%02x,%02x,%d,%d,%c,%04x,%u,%d,%02x,%02x\n",
+      static_cast<unsigned long long>(cycles_),cpu_.pc,cpu_.a,int(cpu_.ime),int(cpu_.halted),
+      unsigned(io_[0x44]),ppu_line_,ppu_dot_,unsigned(io_[0x41]&3),int(stat_line_),
+      unsigned(io_[0x0f]&31),unsigned(ie_&31),ppu_pixel_x_,ppu_transfer_end_,
+      dmg_trace_bus_op_,dmg_trace_bus_addr_,dmg_trace_bus_phase_,
+      int(dmg_trace_bus_sampled_),unsigned(dmg_trace_bus_value_),
+      unsigned(dmg_trace_irq_at_poll_));
+    if(cycles_==out.end)std::fflush(out.file);
+  }
+#endif
  }
 }
 void Machine::run_cycles(uint32_t n){if(!loaded_)return;uint64_t target=cycles_+n;while(cycles_<target){if(speed_switch_pause_){const unsigned work=unsigned(std::min<uint64_t>(speed_switch_pause_,target-cycles_));speed_switch_pause_-=work;tick(work,true);

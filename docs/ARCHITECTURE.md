@@ -1,21 +1,25 @@
-# CipherGB_GBC — Architecture
+# CipherGB_GBC — Architecture (v0.2)
 
-**Architecture implementation baseline:** CP39 (15 November 2026); v0.1 GitHub packaging CP40; C++17, CMake and Code::Blocks, Ubuntu/X11.
+**Target:** C++17, Linux/X11, two standalone shared-library cores with independent C ABIs.
 
-## Core separation
+## Model-specific architecture
 
-Two distinct shared objects are built independently: `libCipherGB_Core.so` (original GB / DMG) and `libCipherGBC_Core.so` (Game Boy Color). Both use `src/common/{CoreState,Cpu,Ppu,Apu}.cpp` as **source-level** common implementation. CGB builds with `CIPHER_ENABLE_CGB=1`; per-model compile-time paths and state live in separate binaries. The C entry points are implemented by `src/gb/GB.cpp` and `src/gbc/GBC.cpp` using `src/common/CBridge.inc`, with independent symbol prefixes and ABI headers `include/cipher_core_api.h` and `include/cipher_gbc_core_api.h`. Objects created by either library must be handled only by that library's ABI functions.
+The source tree builds `libCipherGB_Core.so` for the original monochrome Game Boy and `libCipherGBC_Core.so` for Game Boy Color. Both compile shared implementation **source** (`src/common/CoreState.cpp`, `Cpu.cpp`, `Ppu.cpp`, `Apu.cpp`) into separate libraries, not a shared runtime state or common hardware binary. `src/gb/GB.cpp` and `src/gbc/GBC.cpp` expose distinct `ciphergb_*` and `ciphergbc_*` public C API functions through `src/common/CBridge.inc`. `CIPHER_ENABLE_CGB=1` selects CGB implementation paths at compile time. Objects from one core must only be used through that core's API.
 
-## Runtime organization
+## Core subsystems
 
-The X11 frontend (`src/frontend/Main.cpp`) manages ROM loading, selecting the appropriate core based on cartridge CGB header and persisted user configuration, reset/switching, pacing, nearest-neighbor framebuffer presentation, menu/modal operation, keyboard/gamepad input, buffered PCM audio and battery save files. The dedicated frontend modules cover ZIP and file loading (`RomArchive`, `FileDialog`), gamepad setup, controls, and X11/audio output. Both cores handle CPU/memory/PPU/APU independently; the frontend does not contain a second hardware emulator.
+- **CPU:** SM83 instruction dispatch, CPU state, HALT/STOP/IME, bus timing and interrupts (`Cpu.cpp`).
+- **MMU/cartridges:** ROM header parsing, bank controllers, SRAM, RTC, MMIO, timer and serial/IR digital interfaces (`CoreState.cpp`).
+- **Video:** DMG and CGB PPU rendering, FIFO/window/OBJ fetch, STAT, OAM DMA, banked VRAM and CGB HDMA (`Ppu.cpp` and `CoreState.cpp`).
+- **Audio:** 4-channel APU and buffered PCM audio (`Apu.cpp`).
+- **C ABI:** ROM loading, lifecycle, frames/cycles, registers, framebuffer, PCM, battery state and input/serial debug interfaces (`include/`).
 
-The runtime supports an optional user-supplied BIOS, GB/GBC raw cartridge images, and one-ROM ZIP archives using Store/Deflate. Cartridge header validation and MBC routing live in `src/common/CoreState.cpp`. Save SRAM and RTC sidecar files are handled at the frontend boundary. Both shared libraries expose per-frame running, input, audio and diagnostic data; test harnesses access them through their public C interfaces.
+## Frontend
 
-## Design boundary and evidence
+`src/frontend/Main.cpp` provides the X11 application and menu handling; `RomArchive` supports Store/Deflate ZIP archives; `FileDialog` and `Controls` implement native UI and remapping; `Gamepad` optionally uses SDL2; `AudioOutput` drives host audio. Cartridge selection chooses the CGB core for color-only/color-capable cartridges or optionally for original GB ROMs in CGB compatibility mode.
 
-The compile-time split is a model distinction, **not a claim** that CGB behavior is independently silicon-verified. See `SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md` for verified scope, known accuracy gaps, DMG-specific historical improvements and outstanding CGB validation work. Test sources remain under `tests/` and are not built in the production-only build configuration.
+## Testing / source packages
 
-## Public repository documentation boundary
+`tests/` contains 68 headless and 70 frontend-enabled registered CTests. CMake uses a Release build by default in the helper scripts; `CIPHER_BUILD_DMG_TICK_TRACE` is an opt-in diagnostic target and OFF by default. The Code::Blocks workspace uses the same maintained source boundaries. External ROM/BIOS files and local generated outputs are not included in source exports.
 
-The repository includes the README, branded image in `assets/`, GitHub Actions Linux CI, core/user/build documentation and test **source**. Internal Google Drive checkpoint markers, private handoff instructions and transfer manifests are maintained separately from the public-facing repository ZIP. No commercial or external test-ROM binaries are included.
+This architecture documents **implemented code**, not independent proof of cycle-level hardware correctness. For model-specific evidence, see [System audit](SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md).

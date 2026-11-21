@@ -1,41 +1,31 @@
-name: Emulation or frontend bug
-description: Report a reproducible GB/GBC emulator defect (do not upload copyrighted ROMs).
+name: Bug report
+description: Report DMG / CGB emulation or Linux frontend issues
 title: "[Bug] "
 labels: [bug]
 body:
   - type: dropdown
     id: model
     attributes:
-      label: Hardware model
-      options: ["Original Game Boy (DMG)", "Game Boy Color (CGB)", "Frontend / both", "Unsure"]
+      label: System model
+      options: [Original Game Boy (DMG), Game Boy Color (CGB), Linux frontend, Other]
     validations:
       required: true
-  - type: input
-    id: environment
+  - type: textarea
+    id: description
     attributes:
-      label: Environment
-      description: Linux distribution, desktop session and compiler/build details
-      placeholder: Ubuntu 24.04, X11, GCC, Release
+      label: Expected and observed behavior
+      description: Do not attach copyrighted game ROMs, boot ROMs or private saves.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
-      label: How to reproduce
-      description: Describe ROM/test name and steps, without attaching unauthorized ROM/BIOS content
+      label: Reproduction steps and test oracle
+      description: Provide ROM name, SHA-256, model/revision, frames and expected signature if applicable.
     validations:
       required: true
   - type: textarea
-    id: expected
+    id: environment
     attributes:
-      label: Expected and actual results
-      description: Include explicit test PASS/FAIL criteria or verified hardware reference when available
-    validations:
-      required: true
-  - type: textarea
-    id: logs
-    attributes:
-      label: Relevant logs / observations
-      description: Redact paths and private data; do not include copyrighted game data
-    validations:
-      required: false
+      label: Environment
+      description: OS, processor, build type and related CTest output.

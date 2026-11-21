@@ -5,6 +5,16 @@ namespace cipher {
 namespace {
 constexpr uint8_t Z=0x80,N=0x40,H=0x20,C=0x10;
 }
+#ifdef CIPHER_DMG_TICK_TRACE
+void Machine::dmg_trace_bus_begin(char op,uint16_t addr){
+ dmg_trace_bus_op_=op;dmg_trace_bus_addr_=addr;dmg_trace_bus_phase_=0;
+ dmg_trace_bus_sampled_=false;dmg_trace_bus_value_=0;
+}
+void Machine::dmg_trace_bus_sample(uint8_t value){
+ dmg_trace_bus_value_=value;dmg_trace_bus_sampled_=true;
+}
+#endif
+#ifndef CIPHER_DMG_TICK_TRACE
 uint8_t Machine::cpu_read(uint16_t address){
  // A machine-cycle read becomes visible at its last T-cycle. DMA/PPU/timers
  // progress before the bus access. This is still an interpreter, not a
@@ -15,6 +25,7 @@ uint8_t Machine::cpu_read(uint16_t address){
  uint8_t value;
 #ifndef CIPHER_ENABLE_CGB
  if(address==0xff44){tick(4);value=read(address);}
+ else if(address==0xff0f){tick(2);value=read(address);tick(2);}
  else {tick(3);value=read(address);tick(1);}
 #else
  tick(3);value=read(address);tick(1);
@@ -32,6 +43,64 @@ void Machine::cpu_write(uint16_t address,uint8_t value){
 }
 void Machine::cpu_idle(unsigned n){tick(n);cpu_bus_tcycles_+=n;}
 uint8_t Machine::fetch8(){uint8_t v=cpu_read(cpu_.pc);if(cpu_.halt_bug)cpu_.halt_bug=false;else ++cpu_.pc;return v;}
+#else
+uint8_t Machine::cpu_read(uint16_t address){
+ // Bus sampling phases deliberately unchanged by recorder-only instrumentation.
+#ifdef CIPHER_DMG_TICK_TRACE
+ dmg_trace_bus_begin(dmg_trace_fetch_?'F':'R',address);
+#endif
+ auto sample=[&](){
+  const uint8_t value=read(address);
+#ifdef CIPHER_DMG_TICK_TRACE
+  dmg_trace_bus_sample(value);
+#endif
+  return value;
+ };
+ uint8_t value;
+#ifndef CIPHER_ENABLE_CGB
+ if(address==0xff44){tick(4);value=sample();}
+ else if(address==0xff0f){tick(2);value=sample();tick(2);}
+ else {tick(3);value=sample();tick(1);}
+#else
+ tick(3);value=sample();tick(1);
+#endif
+ cpu_bus_tcycles_+=4;return value;
+}
+void Machine::cpu_write(uint16_t address,uint8_t value){
+#ifdef CIPHER_DMG_TICK_TRACE
+ dmg_trace_bus_begin('W',address);
+ dmg_trace_bus_value_=value;
+#endif
+ auto store=[&](){
+  write(address,value);
+#ifdef CIPHER_DMG_TICK_TRACE
+  dmg_trace_bus_sample(value);
+#endif
+ };
+ if(address>=0xff04 && address<=0xff07){store();tick(4);}
+#ifndef CIPHER_ENABLE_CGB
+ else if(address==0xff40 && !(io_[0x40]&0x80) && (value&0x80)){store();tick(4);}
+#endif
+ else{tick(3);store();tick(1);}cpu_bus_tcycles_+=4;
+}
+void Machine::cpu_idle(unsigned n){
+#ifdef CIPHER_DMG_TICK_TRACE
+ dmg_trace_bus_begin('I',0);
+#endif
+ tick(n);cpu_bus_tcycles_+=n;
+}
+uint8_t Machine::fetch8(){
+#ifdef CIPHER_DMG_TICK_TRACE
+ dmg_trace_fetch_=true;
+#endif
+ const uint8_t v=cpu_read(cpu_.pc);
+#ifdef CIPHER_DMG_TICK_TRACE
+ dmg_trace_fetch_=false;
+#endif
+ if(cpu_.halt_bug)cpu_.halt_bug=false;else ++cpu_.pc;
+ return v;
+}
+#endif
 uint16_t Machine::fetch16(){uint8_t l=fetch8(),h=fetch8();return uint16_t(h)<<8|l;}
 uint8_t Machine::get_r(int r){switch(r&7){case 0:return cpu_.b;case 1:return cpu_.c;case 2:return cpu_.d;case 3:return cpu_.e;case 4:return cpu_.h;case 5:return cpu_.l;case 6:return cpu_read(hl());default:return cpu_.a;}}
 void Machine::set_r(int r,uint8_t v){switch(r&7){case 0:cpu_.b=v;break;case 1:cpu_.c=v;break;case 2:cpu_.d=v;break;case 3:cpu_.e=v;break;case 4:cpu_.h=v;break;case 5:cpu_.l=v;break;case 6:cpu_write(hl(),v);break;default:cpu_.a=v;break;}}
@@ -78,6 +147,26 @@ void Machine::execute_cb(uint8_t op,unsigned& cycles){
 }
 unsigned Machine::execute(){
  uint8_t pending=uint8_t(ie_&io_[0x0f]&31);
+#ifdef CIPHER_DMG_TICK_TRACE
+ // This is the interpreter's instruction-boundary poll, not an assertion
+ // about the physical SM83 gate's sampling edge.
+ dmg_trace_irq_at_poll_=pending;
+#endif
+#ifndef CIPHER_ENABLE_CGB
+ // The CPU-clocked timer IF latch is sampled on the HALT wake path one
+ // machine cycle after it becomes pending. Keep this distinct from the
+ // PPU-origin IRQ edges, whose own source phases are already modeled in
+ // Ppu.cpp. A higher-priority simultaneous VBlank/STAT IRQ takes the
+ // normal path; it must not inherit timer-only wake latency.
+ // The DMG mode-2 STAT source can rise on the final T-state of a HALT
+ // machine cycle. IF is already set, but the halted interrupt sampler
+ // missed that edge; it starts service one machine cycle later.
+ // Only this phase-qualified source is deferred: VBlank/LYC/HBlank and
+ // non-halted execution retain their original event ordering.
+ if(cpu_.halted && cpu_.ime && (pending&2) && !(pending&1) &&
+    dmg_oam_preedge_tcycle_ != UINT64_MAX && dmg_oam_preedge_tcycle_+1==cycles_)cpu_idle(4);
+ if(cpu_.halted && cpu_.ime && (pending&4) && !(pending&3))cpu_idle(4);
+#endif
  if(pending)cpu_.halted=false;
  // Unarmed STOP requires a selected JOYP falling edge to wake. A pending
  // VBlank/STAT/TIMA/serial IRQ may not dispatch until the STOP latch clears.

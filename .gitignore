@@ -1,4 +1,4 @@
-# CMake and generated binaries
+# Generated binaries and build products
 /build/
 /built/
 /cmake-build-*/
@@ -17,7 +17,7 @@
 *.dylib
 *.exe
 
-# Code::Blocks / IDE state (keep .cbp and .workspace source files)
+# Code::Blocks, IDE and editor state
 *.layout
 *.depend
 *.cbTemp
@@ -25,8 +25,6 @@
 *.workspace.user
 .idea/
 .vscode/
-
-# Generated data, personal settings, debugger logs
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -34,16 +32,14 @@ __pycache__/
 *.tmp
 *.bak
 *.swp
-*.core
-core
+.DS_Store
+
+# Saves and external ROM/firmware inputs
 *.sav
 *.rtc
 *.srm
 *.state
 *.ss
-*.png.tmp
-
-# Do not accidentally commit games or firmware (logo image is tracked)
 *.gb
 *.gbc
 *.rom
@@ -53,4 +49,3 @@ core
 *.zip
 *.7z
 *.rar
-.DS_Store

@@ -1,11 +1,12 @@
 # CipherGB — Created by Jacob Hodgkins
 cmake_minimum_required(VERSION 3.16)
-project(CipherGB_GBC VERSION 0.1.0 LANGUAGES CXX)
+project(CipherGB_GBC VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(CIPHER_BUILD_FRONTEND "Build Linux X11 frontend" ON)
 option(CIPHER_BUILD_TESTS "Build core implementation tests" OFF)
+option(CIPHER_BUILD_DMG_TICK_TRACE "Build opt-in, diagnostic-only DMG per-T-clock PPU/IRQ tracer (no shipping core changes)" OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/built")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/built")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/built")
@@ -13,14 +14,23 @@ add_library(CipherGB_Core SHARED src/common/CoreState.cpp src/common/Cpu.cpp src
 target_include_directories(CipherGB_Core PUBLIC "${PROJECT_SOURCE_DIR}/include" PRIVATE "${PROJECT_SOURCE_DIR}/src/common")
 target_compile_options(CipherGB_Core PRIVATE -Wall -Wextra -Wpedantic -fvisibility=hidden)
 target_compile_definitions(CipherGB_Core PRIVATE CIPHER_CORE_BUILD=1)
-set_target_properties(CipherGB_Core PROPERTIES VERSION 0.1.0 SOVERSION 0)
+set_target_properties(CipherGB_Core PROPERTIES VERSION 0.2.0 SOVERSION 0)
+# This is a standalone diagnostic build with its own shared object. It cannot
+# affect the shipping DMG or CGB core binaries, and is OFF unless requested.
+if(CIPHER_BUILD_DMG_TICK_TRACE)
+  add_library(CipherGB_TCycleTrace SHARED src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp src/gb/GB.cpp)
+  target_include_directories(CipherGB_TCycleTrace PUBLIC "${PROJECT_SOURCE_DIR}/include" PRIVATE "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_options(CipherGB_TCycleTrace PRIVATE -Wall -Wextra -Wpedantic -fvisibility=hidden)
+  target_compile_definitions(CipherGB_TCycleTrace PRIVATE CIPHER_CORE_BUILD=1 CIPHER_DMG_TICK_TRACE=1)
+  set_target_properties(CipherGB_TCycleTrace PROPERTIES VERSION 0.2.0 SOVERSION 0)
+endif()
 # A separate compiled core with independent C ABI and its own state, memory and
 # hardware emulation. It shares CPU/APU implementation source, not binaries.
 add_library(CipherGBC_Core SHARED src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp src/gbc/GBC.cpp)
 target_include_directories(CipherGBC_Core PUBLIC "${PROJECT_SOURCE_DIR}/include" PRIVATE "${PROJECT_SOURCE_DIR}/src/common")
 target_compile_options(CipherGBC_Core PRIVATE -Wall -Wextra -Wpedantic -fvisibility=hidden)
 target_compile_definitions(CipherGBC_Core PRIVATE CIPHER_CORE_BUILD=1 CIPHER_ENABLE_CGB=1)
-set_target_properties(CipherGBC_Core PROPERTIES VERSION 0.1.0 SOVERSION 0)
+set_target_properties(CipherGBC_Core PROPERTIES VERSION 0.2.0 SOVERSION 0)
 # Optimise the reusable .so independently of the frontend. Keep Debug builds
 # fully debuggable; GCC/Clang Release uses -O3 and optional safe cross-TU LTO.
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
@@ -288,4 +298,188 @@ endif()
 # CP37: DMA sourced from VRAM does not steal the CPU external ROM/WRAM bus.
 if(CIPHER_BUILD_TESTS)
   cipher_test(cipher_cp37_dmg_dma_domains tests/GBDmaBusDomainsTests.cpp cp37_dmg_dma_bus_domains)
+endif()
+
+# GB-only cycle-phase regression: no external ROM is embedded.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_stat_write_early_mode2_tests tests/GBStatWriteEarlyMode2Tests.cpp)
+  target_include_directories(cipher_gb_stat_write_early_mode2_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(cipher_gb_stat_write_early_mode2_tests PRIVATE CipherGB_Core)
+  add_test(NAME gb_stat_write_early_mode2 COMMAND cipher_gb_stat_write_early_mode2_tests)
+endif()
+
+# DMG LCD startup's visible mode 0 must not assert HBlank STAT IRQ early.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_stat_startup_hblank_tests tests/GBStatStartupHBlankTests.cpp)
+  target_include_directories(cipher_gb_stat_startup_hblank_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(cipher_gb_stat_startup_hblank_tests PRIVATE CipherGB_Core)
+  add_test(NAME gb_stat_startup_hblank COMMAND cipher_gb_stat_startup_hblank_tests)
+endif()
+
+# CP003: DMG off-left window fetch and initial SCX discard timing.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_early_window_phase_tests tests/GBEarlyWindowPhaseTests.cpp)
+  target_include_directories(cipher_gb_early_window_phase_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(cipher_gb_early_window_phase_tests PRIVATE CipherGB_Core)
+  add_test(NAME gb_early_window_phase COMMAND cipher_gb_early_window_phase_tests)
+endif()
+
+# CP004: DMG's final-dot next-scanline LYC input is not the visible LY bus.
+# Link a test-local machine instance to check the sub-machine-cycle phase;
+# no external ROM or public core debug API is required.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_lyc_rollover_phase_tests
+    tests/GBLycComparatorRolloverTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_lyc_rollover_phase_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  add_test(NAME gb_lyc_rollover_phase COMMAND cipher_gb_lyc_rollover_phase_tests)
+endif()
+
+if(CIPHER_BUILD_TESTS)
+  # GB-only line-153 timing guard; shares DMG PPU implementation with GB core.
+  add_executable(cipher_gb_line153_stat_phase_tests
+    tests/GBLine153StatPhaseTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_line153_stat_phase_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_line153_stat_phase_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_line153_stat_phase COMMAND cipher_gb_line153_stat_phase_tests)
+endif()
+
+if(CIPHER_BUILD_TESTS)
+  # Boot-bypassed DMG PPU startup timing, distinct from LCDC restart.
+  add_executable(cipher_gb_poweron_ppu_phase_tests
+    tests/GBPowerOnPpuPhaseTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_poweron_ppu_phase_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_poweron_ppu_phase_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_poweron_ppu_phase COMMAND cipher_gb_poweron_ppu_phase_tests)
+endif()
+
+if(CIPHER_BUILD_TESTS)
+  # CPU-visible STAT and VRAM/OAM bus phase at boot-ROM-bypassed DMG transitions.
+  add_executable(cipher_gb_poweron_stat_bus_tests
+    tests/GBPowerOnStatBusVisibilityTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_poweron_stat_bus_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_poweron_stat_bus_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_poweron_stat_bus_phase COMMAND cipher_gb_poweron_stat_bus_tests)
+endif()
+
+# CP009: DMG preline mode-2 STAT interrupt edge without advancing visible
+# STAT mode or re-triggering at the next scanline. GB-only regression.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_oam_preline_edge_tests
+    tests/GBOamStatPrelineEdgeTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_oam_preline_edge_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_oam_preline_edge_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_oam_preline_stat_edge COMMAND cipher_gb_oam_preline_edge_tests)
+endif()
+
+# Inter-suite guard: VBlank IF and OAM-selected STAT IF assert together at
+# line 144, preventing false GBMicrotest-only timing gains.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_vblank_oam_stat_sync_tests
+    tests/GBVBlankOamStatSynchronizationTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_vblank_oam_stat_sync_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_vblank_oam_stat_sync_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_vblank_oam_stat_synchronization COMMAND cipher_gb_vblank_oam_stat_sync_tests)
+endif()
+
+
+# CP011: CPU-clocked timer IF wake-up latency versus PPU IRQ priority.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_timer_halt_wake_tests
+    tests/GBTimerHaltWakeTimingTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_timer_halt_wake_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_timer_halt_wake_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_timer_halt_wake_priority COMMAND cipher_gb_timer_halt_wake_tests)
+endif()
+
+# CP013: DMG first-LCD-scan LYC-only STAT write versus true first-line
+# coincidence and the distinct general STAT-write quirk.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_stat_startup_lyc_write_tests
+    tests/GBStatStartupLycWriteTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_stat_startup_lyc_write_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_stat_startup_lyc_write_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_stat_startup_lyc_write COMMAND cipher_gb_stat_startup_lyc_write_tests)
+endif()
+
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_if_read_phase_tests
+    tests/GBInterruptFlagReadPhaseTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+  target_include_directories(cipher_gb_if_read_phase_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+  target_compile_features(cipher_gb_if_read_phase_tests PRIVATE cxx_std_17)
+  add_test(NAME gb_if_read_sampling_phase COMMAND cipher_gb_if_read_phase_tests)
+endif()
+
+# CP015: DMG mode-2 STAT enable must not fabricate a PPU mode-entry edge.
+if(CIPHER_BUILD_TESTS)
+ add_executable(cipher_gb_stat_oam_select_edge
+    tests/GBStatOamSelectionEdgeTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+ target_include_directories(cipher_gb_stat_oam_select_edge PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+ target_compile_features(cipher_gb_stat_oam_select_edge PRIVATE cxx_std_17)
+ add_test(NAME gb_stat_oam_select_edge COMMAND cipher_gb_stat_oam_select_edge)
+endif()
+
+# CP016: independent synthetic DMG early OAM source vs HALT IRQ sample phase.
+if(CIPHER_BUILD_TESTS)
+ add_executable(cipher_gb_dmg_oam_halt_phase
+    tests/GBDmgOamHaltPhaseTests.cpp
+    src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+ target_include_directories(cipher_gb_dmg_oam_halt_phase PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+ target_compile_features(cipher_gb_dmg_oam_halt_phase PRIVATE cxx_std_17)
+ add_test(NAME gb_dmg_oam_halt_irq_sample_phase COMMAND cipher_gb_dmg_oam_halt_phase)
+endif()
+
+# CP019: pure test-runner synthetic oracles for historical non-FF82 diagnostics.
+# No ROM files are bundled or required, and the emulator hardware path is untouched.
+if(CIPHER_BUILD_TESTS)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME gb_cp019_nonverdict_oracle_selftest
+      COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/gb_accuracy/grade_cp019_diagnostics.py"
+      --self-test)
+  endif()
+endif()
+
+# CP020: transistor-observed DMG mode-2 OAM bus alias/corruption.
+# Test intentionally compiles the independent DMG core sources and directly
+# observes SRAM state, without any test ROM or application title conditions.
+if(CIPHER_BUILD_TESTS)
+ add_executable(cipher_gb_dmg_oam_bus_corruption
+   tests/GBDmgOamBusCorruptionTests.cpp
+   src/common/CoreState.cpp src/common/Cpu.cpp src/common/Ppu.cpp src/common/Apu.cpp)
+ target_include_directories(cipher_gb_dmg_oam_bus_corruption PRIVATE
+   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/common")
+ target_compile_features(cipher_gb_dmg_oam_bus_corruption PRIVATE cxx_std_17)
+ add_test(NAME gb_dmg_oam_bus_corruption COMMAND cipher_gb_dmg_oam_bus_corruption)
+endif()
+
+# CP024: independent synthetic SM83 FF41 read at steady-state OBJ/HBlank
+# boundary; also asserts adjacent timing and SCX phase without ROM fixtures.
+if(CIPHER_BUILD_TESTS)
+  add_executable(cipher_gb_cp024_steady_obj_hblank tests/GBPostStartupObjTailTests.cpp)
+  target_include_directories(cipher_gb_cp024_steady_obj_hblank PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(cipher_gb_cp024_steady_obj_hblank PRIVATE CipherGB_Core)
+  set_target_properties(cipher_gb_cp024_steady_obj_hblank PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/built/tests" BUILD_RPATH "$ORIGIN/..")
+  add_test(NAME gb_cp024_steady_obj_hblank_stat COMMAND cipher_gb_cp024_steady_obj_hblank)
 endif()

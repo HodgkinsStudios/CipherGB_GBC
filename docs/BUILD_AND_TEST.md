@@ -1,64 +1,52 @@
-# CipherGB_GBC — Build, Run & Test
+# CipherGB_GBC — Build and Testing (v0.2)
 
-**Platforms directly exercised:** Ubuntu Linux with CMake ≥3.16, a C++17 compiler, X11 development headers/libraries, zlib development headers and a normal POSIX shell. For GUI smoke tests install `xvfb`, `python3` and `xvfb-run`. SDL2 is dynamically loaded at runtime for compatible gamepads (install `libsdl2-dev` or your distribution's SDL2 runtime). Optional visual probes use Python Pillow. The optional Code::Blocks workspace is `CodeBlocks/CipherGB_GBC.workspace`.
+## Prerequisites
 
-## Quick dependency installation
-
-On Ubuntu/Debian:
+Ubuntu/Debian example:
 
 ```bash
 sudo apt update
 sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev xvfb python3
 ```
 
-## Two deliberately distinct build entry points
+Requirements: C++17, CMake ≥ 3.16, X11 and zlib development libraries. Gamepads require an SDL2 runtime; headless builds do not need an X11 display.
 
-**Production emulator only — no test executables:**
+## Production (no test binaries)
 
 ```bash
 bash scripts/build-emulator.sh
 ./built/CipherGB_GBC
-# or: ./built/CipherGB_GBC /path/to/game.gbc
 ```
 
-**Emulator + all core/integration CTest executables:**
+For core-only compilation:
 
 ```bash
-bash scripts/build-all.sh
-# compatibility alias from earlier checkpoints:
-bash scripts/build.sh
+cmake -S . -B build/cores -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=OFF -DCIPHER_BUILD_TESTS=OFF
+cmake --build build/cores --parallel 4
 ```
 
-**Direct CMake** (test building OFF unless explicitly enabled):
+## Regression tests
 
 ```bash
-cmake -S . -B build/manual -DCMAKE_BUILD_TYPE=Release \
-  -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=OFF
-cmake --build build/manual -j4 --target CipherGB_GBC
+cmake -S . -B build/test -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
+cmake --build build/test --parallel 4
+xvfb-run -a ctest --test-dir build/test --output-on-failure
 ```
 
-For standalone `.so` cores without X11 frontend, configure `-DCIPHER_BUILD_FRONTEND=OFF -DCIPHER_BUILD_TESTS=OFF` and build. The CMake-generated `build/` cache and emitted `built/` executables/libraries are **local build products** and deliberately omitted from the clean source archive.
+With frontend disabled, 68 CTests are registered; frontend-enabled configuration registers 70. Other convenience scripts are `scripts/build-all.sh` and `scripts/build.sh`. `CodeBlocks/CipherGB_GBC.workspace` is provided for users of Code::Blocks; its GUI build was not separately verified in CP027.
 
-## GitHub Actions CI
+## External ROM evaluation
 
-`.github/workflows/linux-ci.yml` configures the source with tests enabled, builds the emulator and all test targets, and runs `ctest` under a virtual X11 display. The workflow is staged in the source repository and is **not proven successful on GitHub** until the owner publishes the repository and the Actions run completes. It does not fetch or distribute game ROMs or third-party test-ROM archives.
+The source does **not** contain external ROM suites, commercial game ROMs, system firmware, or reference-image binaries. Place test archives elsewhere and supply them as inputs to the scripts or your own harness. `scripts/rom_baseline.py` supports the selected DMG Blargg/Mooneye acceptance suite (explicit serial or CPU-register signatures only). `scripts/ppu_dma_baseline.py` and `scripts/cgb_diagnostics.py` cover narrower diagnostics.
 
-## External and GUI testing
+The v0.2 system audit references separate CP024 / CP025 model-qualified full ROM datasets. Its fresh CP027 4,630-ROM inventory covers 7,308 DMG/CGB model executions. The fresh 15-frame sweep is deliberately bounded and **does not replace the longer reference-budget oracle pass**. The 512 DMG GBMicrotests were independently rerun with their prescribed four-frame budget and a source-audited secondary oracle.
 
-After `bash scripts/build-all.sh`:
+Rules for grading: compare exact ROM SHA-256 and model, verify the required number of frames and any reference conditions, and separate PASS / FAIL / VISUAL_DIFFERENCE / UNVERIFIED / NOT_GRADED. Do not count missing signatures or a palette/image mismatch as a confirmed hardware FAIL without source-validated expectations.
 
-```bash
-python3 scripts/rom_baseline.py /path/to/game-boy-test-roms-v7.0.zip build/rom_baseline.md
-python3 scripts/ppu_dma_baseline.py /path/to/game-boy-test-roms-v7.0.zip build/ppu_dma_baseline.md
-python3 scripts/cgb_diagnostics.py /path/to/cgb-tests
-bash scripts/smoke_cp32_gui.sh
-bash scripts/smoke_zip_roms.sh
-```
+## GUI smoke tests
 
-The CGB diagnostics runner writes `docs/CGB_DIAGNOSTICS.json` if launched; this is a generated diagnostic output, **not** a release report. Use `docs/evidence/CP39_CGB_DIAGNOSTICS.json` for the preserved audit run. Internal tests and GUI smokes are written in C++ and use synthetic, redistributable test cartridges for integration checks. When testing a fresh source export, the external ROM ZIP/GB/GBC diagnostics must be supplied separately and must not be copied into source or release ZIPs.
+After the full build, use `scripts/smoke_dual_core.sh`, `scripts/smoke_pixels.sh`, `scripts/smoke_ui.sh`, and `scripts/smoke_zip_roms.sh` in a Linux system with `xvfb-run` to exercise core switching, rendering, input configuration, ROM import and save files.
 
-CPU and Mooneye pass criteria, frame limits and model qualifications are documented in `SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md`. If a ROM does not produce an explicit serial or register pass indicator, report it as not-passed/unverified instead of guessing. For CP38 historical visual checks see `scripts/wilbertpol_visual_probe.py` and `docs/evidence/CP38_WILBERTPOL_RESULTS.csv`.
+## Clean repository
 
-## Source preservation and release hygiene
-
-Do not commit or ship `build/`, `built/`, `.o`, `.so`, test executables, generated log files, user save data, copyright-protected ROMs or BIOS images. Test inputs are available only in their owners' separately supplied archives. This v0.1 source package includes test **source code** for reproduction and a separate script that avoids compiling test targets. See [`RELEASE_READINESS.md`](RELEASE_READINESS.md) for publication blockers and [`LEGAL_AND_ATTRIBUTION.md`](LEGAL_AND_ATTRIBUTION.md) for trademark and licensing review.
+Build output appears under `build/` or `built/` and is ignored by Git. No compiled outputs, copyrighted ROMs, firmware, RTC sidecars or user save data should be committed. The v0.2 GitHub repository publishes implementation and test **source**, not executable artifacts.

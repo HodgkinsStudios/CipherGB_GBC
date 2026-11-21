@@ -14,6 +14,17 @@ void Machine::update_stat(){
  uint8_t& stat=io_[0x41];
  bool eq=io_[0x44]==io_[0x45];
 #ifndef CIPHER_ENABLE_CGB
+ // LY reaches zero at dot 4 of line 153, but the STAT coincidence
+ // output is blanked for dots 4..7 and resumes LY=0 sampling at dot 8.
+ if(ppu_line_==153 && ppu_dot_>=4 && ppu_dot_<8)eq=false;
+#endif
+#ifndef CIPHER_ENABLE_CGB
+ // At the final dot of a visible line the DMG coincidence input observes
+ // the next scanline while CPU-visible LY still reports the current line.
+ // Keep this separate from the LY register and the mode-2 transition.
+ if(ppu_dot_==455 && ppu_line_<143)eq=uint8_t(ppu_line_+1)==io_[0x45];
+#endif
+#ifndef CIPHER_ENABLE_CGB
  // On a DMG the coincidence comparator does not receive its clock when
  // LCDC.7 is off. STAT.2 retains its last sampled value across LYC writes
  // until the LCD is switched on again.
@@ -28,11 +39,36 @@ void Machine::update_stat(){
  // a second IRQ when another selected STAT source already holds the line.
 #ifndef CIPHER_ENABLE_CGB
  const bool dmg_vblank_oam_edge=(mode==1 && ppu_line_==144 && ppu_dot_==0 && (stat&32));
+ // On DMG, the OAM interrupt source begins four dots ahead of the
+ // CPU-visible mode-2 transition (dot 452, while mode 0 is still shown).
+ // At that boundary STAT's OAM source
+ // can already assert. Keep the combined line high across line rollover
+ // so the same event is never requested twice.
+ const bool dmg_before_oam_edge=(mode==0 && ppu_line_<143 && ppu_dot_>=452 && (stat&32));
 #else
  const bool dmg_vblank_oam_edge=false;
+ const bool dmg_before_oam_edge=false;
 #endif
- bool line=(io_[0x40]&0x80) && (((mode==0)&&(stat&8))||((mode==1)&&(stat&16))||((mode==2)&&(stat&32))||(eq&&(stat&64))||dmg_vblank_oam_edge);
- if(line&&!stat_line_)request_interrupt(1);
+ // LCDC enable on DMG reports mode 0 during the initial 80-dot OAM
+ // scan, but that display-status encoding is not a *HBlank* IRQ source.
+ // Only the subsequent mode-3 -> mode-0 transition can assert HBlank.
+ // Keep coincidence and VBlank/OAM source selection independent.
+#ifndef CIPHER_ENABLE_CGB
+ const bool dmg_startup_oam_phase=dmg_first_lcd_scanline_ && ppu_line_==0 && ppu_dot_<80;
+#else
+ const bool dmg_startup_oam_phase=false;
+#endif
+ bool line=(io_[0x40]&0x80) && (((mode==0)&&(stat&8)&&!dmg_startup_oam_phase)||((mode==1)&&(stat&16))||((mode==2)&&(stat&32))||(eq&&(stat&64))||dmg_vblank_oam_edge||dmg_before_oam_edge);
+ if(line&&!stat_line_){
+  request_interrupt(1);
+#ifndef CIPHER_ENABLE_CGB
+  // Capture the assertion T-cycle for the halted CPU interrupt sampler.
+  // The IF bit asserts immediately; HALT wake observes the edge on the
+  // next qualifying machine-cycle sample (not necessarily on this dot).
+  if(dmg_before_oam_edge && ppu_dot_==452)
+   dmg_oam_preedge_tcycle_=cycles_;
+#endif
+ }
  stat_line_=line;
 }
 int Machine::mode3_length(int ly) const {
@@ -292,7 +328,33 @@ void Machine::ppu_render_pixel(int y,int x){
 }
 void Machine::ppu_tick(){
  if(!(io_[0x40]&0x80))return;
+#ifndef CIPHER_ENABLE_CGB
+ if(dmg_stat_read_delay_>0)--dmg_stat_read_delay_;
+ const uint8_t previous_ppu_mode=io_[0x41]&3;
+#endif
+
+#ifndef CIPHER_ENABLE_CGB
+ // DMG boot-ROM bypass starts in the post-boot LCD oscillator phase.
+ // The first 56 clocks expose mode 1, then 2 clocks of mode 0, before
+ // normal mode-2 OAM scanning begins at T=58. Later LCDC restarts use
+ // their separate first-scanline path; CGB timing is not modified.
+ if(dmg_poweron_delay_>0){
+  --dmg_poweron_delay_;
+  if(dmg_poweron_delay_==2){io_[0x41]&=uint8_t(~3u);update_stat();}
+  else if(dmg_poweron_delay_==0){io_[0x41]=(io_[0x41]&0xfc)|2;update_stat();}
+  if((io_[0x41]&3)!=previous_ppu_mode){dmg_stat_last_mode_=previous_ppu_mode;dmg_stat_read_delay_=2;}
+  return;
+ }
+#endif
+#ifndef CIPHER_ENABLE_CGB
+ const int pixel_x_before_tick=ppu_pixel_x_;
+#endif
  ++ppu_dot_;
+#ifndef CIPHER_ENABLE_CGB
+ // Clock the independent OAM IRQ source at the pre-mode-2 phase.
+ // The CPU-visible mode changes only when the scanline rolls over.
+ if(ppu_dot_==452 && ppu_line_<143 && (io_[0x41]&3)==0) update_stat();
+#endif
 #ifndef CIPHER_ENABLE_CGB
  // Release the one-dot DMG mode-2-at-VBlank IRQ source, so a later
  // STAT enable write during VBlank cannot appear to be an OAM event.
@@ -351,6 +413,11 @@ void Machine::ppu_tick(){
 #endif
  // DMG line 153: LY becomes zero at dot 4 even though mode is still VBlank.
  if(ppu_line_==153&&ppu_dot_==4){io_[0x44]=0;update_stat();}
+#ifndef CIPHER_ENABLE_CGB
+ if(ppu_line_==153&&ppu_dot_==8)update_stat();
+ // The final dot of line 153 exposes mode 0 ahead of line-0 OAM scan.
+ if(ppu_line_==153&&ppu_dot_==455){io_[0x41]&=0xfc;update_stat();}
+#endif
  if(ppu_line_<144){
   if(ppu_dot_==80){
 #ifndef CIPHER_ENABLE_CGB
@@ -381,6 +448,18 @@ void Machine::ppu_tick(){
    ppu_transfer_end_=kColorBuild?80+mode3_length(ppu_line_):
        252+int(io_[0x43]&7);
    if(color_mode_ || !kColorBuild)cgb_fetch_reset(false,0,ppu_line_);
+#ifndef CIPHER_ENABLE_CGB
+   // A window with WX<7 starts before the visible left edge, while the
+   // background fetcher is still priming. Start its fetch at mode-3 entry
+   // rather than restarting an already active fetcher at LCD pixel 0.
+   if((io_[0x40]&0x21)==0x21 && dmg_window_y_triggered_ && io_[0x4b]<7){
+    cgb_fetch_reset(true,0,ppu_line_);
+    ppu_window_stalled_=true;
+    // Fetch warmup overlaps the initial BG discard. The remaining
+    // delay depends on both the off-left window position and SCX phase.
+    ppu_stall_ticks_=std::min(6,1+int(io_[0x4b])+int(io_[0x43]&7));
+   }
+#endif
    io_[0x41]=(io_[0x41]&0xfc)|3;
    update_stat();
   }
@@ -535,10 +614,22 @@ void Machine::ppu_tick(){
    }
   }
   }
+#ifndef CIPHER_ENABLE_CGB
+  // Steady-state DMG OBJ/BG arbitration retires the last pixel before
+  // the mode-0 status output is released. The LCD-enable first line
+  // starts in a different oscillator/FIFO phase. A same-dot release
+  // reads mode 0 one T-clock early in source-verdict sprite4_0_a;
+  // window-only lines and CGB use their own established timing.
+  const bool dmg_wait_for_tail=!dmg_first_lcd_scanline_ && ppu_stalled_sprites_ &&
+      ppu_pixel_x_>pixel_x_before_tick;
+#else
+  const bool dmg_wait_for_tail=false;
+#endif
   // In CGB mode use the actual last-pixel delivery to enter HBlank,
   // instead of a second estimate of the same sprite/window stall budget.
   if((io_[0x41]&3)==3 && (color_mode_ ? (ppu_dot_>=252 && ppu_pixel_x_>=160)
-                  : (ppu_dot_>=ppu_transfer_end_ && ppu_pixel_x_>=160))){
+                  : (ppu_dot_>=ppu_transfer_end_ && ppu_pixel_x_>=160 &&
+                     (!dmg_wait_for_tail)))){
    if(ppu_window_used_)++window_line_;
    io_[0x41]&=0xfc;
    update_stat();
@@ -558,5 +649,8 @@ void Machine::ppu_tick(){
   else if(ppu_line_<144)io_[0x41]=(io_[0x41]&0xfc)|2;
   update_stat();
  }
+#ifndef CIPHER_ENABLE_CGB
+ if((io_[0x41]&3)!=previous_ppu_mode){dmg_stat_last_mode_=previous_ppu_mode;dmg_stat_read_delay_=2;}
+#endif
 }
 } // namespace cipher
