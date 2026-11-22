@@ -3,18 +3,18 @@
 
   # CipherGB_GBC
 
-  **A Game Boy and Game Boy Color emulator for Linux**
+  **A Game Boy and Game Boy Color emulator for Windows and Linux**
 
-  **HodgkinsStudios** · **v0.2 (experimental source preview)** · **C++17**
+  **HodgkinsStudios** · **v0.2.1 (experimental cross-platform prerelease)** · **C++17**
 
   [Getting started](#getting-started) · [Features](#features) · [Accuracy and testing](#accuracy-and-testing) · [Documentation](#documentation)
 </div>
 
 ---
 
-**CipherGB_GBC** is a Linux/X11 desktop emulator for the original **Nintendo Game Boy (DMG)** and **Game Boy Color (CGB)**. It contains two independently compiled, model-specific shared libraries and an X11 frontend, with cartridge ROM loading, controller remapping, audio output, and battery-backed saves.
+**CipherGB_GBC** is a Windows/Win32 and Linux/X11 desktop emulator for the original **Nintendo Game Boy (DMG)** and **Game Boy Color (CGB)**. It contains two independently compiled, model-specific shared libraries and an X11 frontend, with cartridge ROM loading, controller remapping, audio output, and battery-backed saves.
 
-> **v0.2 remains experimental.** A passing internal regression suite does not mean complete hardware accuracy or universal game compatibility. See the [full system completeness and accuracy audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md) before interpreting test numbers.
+> **v0.2.1 remains experimental.** A passing internal regression suite does not mean complete hardware accuracy or universal game compatibility. See the [full system completeness and accuracy audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md) before interpreting test numbers.
 
 ## Features
 
@@ -27,13 +27,13 @@
 | Audio | Four-channel APU model with buffered PCM and host audio playback |
 | Input | Keyboard remapping; optional SDL2 gamepad support with runtime detection |
 | Persistence | Supported cartridge SRAM and MBC3 RTC sidecars; saved application preferences |
-| Development | CMake, Code::Blocks projects, 68 headless / 70 frontend-enabled native regression tests, headless public APIs |
+| Development | CMake, Code::Blocks projects (Linux), headless/native regression tests, Windows and Linux CI and prerelease builds |
 
 Hardware accuracy is not complete. Unresolved areas include DMG HBlank/STAT and line-144 interrupt timing, less-validated CGB visual fetch and scroll behavior, and uncommon cartridge/peripheral functions. Link/IR electrical interfaces exist at the core API level but the application does not provide a complete two-console cable, printer, or physical IR integration.
 
 ## Getting started
 
-**Supported development environment:** Linux with X11, C++17, CMake 3.16+, X11 headers, and zlib. SDL2 is optional at runtime for gamepads. Ubuntu/Debian dependencies:
+**Linux development environment:** Linux with X11, C++17, CMake 3.16+, X11 headers, and zlib. SDL2 is optional at runtime for gamepads. Ubuntu/Debian dependencies:
 
 ```bash
 sudo apt update
@@ -53,7 +53,30 @@ Open a lawfully obtained `.gb`, `.gbc`, or supported single-ROM `.zip` with **Fi
 ./built/CipherGB_GBC "/path/to/game.gbc"
 ```
 
-The executable uses `libCipherGB_Core.so` and `libCipherGBC_Core.so` from `built/`. Optional user-owned boot ROMs may be supplied with `CIPHERGB_DMG_BOOT_ROM` and `CIPHERGBC_BOOT_ROM`. **No game ROMs, boot ROMs, or external test-ROM binaries are distributed.**
+The Linux executable uses `libCipherGB_Core.so` and `libCipherGBC_Core.so` from `built/`. On Windows, `CipherGB_GBC.exe` uses `libCipherGB_Core.dll` and `libCipherGBC_Core.dll` from the same directory. Optional user-owned boot ROMs may be supplied with `CIPHERGB_DMG_BOOT_ROM` and `CIPHERGBC_BOOT_ROM`. **No game ROMs, boot ROMs, or external test-ROM binaries are distributed.**
+
+## Windows x64 build
+
+Download **CipherGB_GBC-v0.2.1-Windows-x64.zip** from the
+[latest GitHub release](https://github.com/HodgkinsStudios/CipherGB_GBC/releases)
+or build using 64-bit MinGW-w64 with CMake and zlib. Extract the entire ZIP, keeping
+the core DLLs and bundled MinGW runtime DLLs next to `CipherGB_GBC.exe`.
+Run the EXE directly; it uses native Windows menus, an Open File dialog,
+GDI rendering, WinMM audio and XInput-compatible controllers. No SDL2 or GTK3
+installation is needed on Windows.
+
+From an MSYS2 MinGW64 terminal with GCC, CMake, Ninja and zlib installed:
+
+```bash
+cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON
+cmake --build build/windows --parallel 4
+```
+
+The output is placed in `built/`. When running outside the development
+environment, include the required runtime DLLs; the published Windows ZIP is
+designed to contain these dependencies. Windows application preferences are
+stored in `%APPDATA%\CipherGB_GBC\`. Controller configurations use Windows
+virtual-key codes, not Linux X11 key symbols.
 
 ## Controls and configuration
 
@@ -65,7 +88,7 @@ The executable uses `libCipherGB_Core.so` and `libCipherGBC_Core.so` from `built
 | Select | `Backspace` |
 | Start | `Enter` |
 
-Use **Config → Controller...** to remap inputs; configuration pauses emulation. For original GB cartridges, **Config → Boot GB Rom in GBC** enables CGB compatibility mode and offers **Config → GBC Palette** presets; reset the cartridge to apply a core switch. **File → Reset** restarts the current cartridge. Preferences are stored under `${XDG_CONFIG_HOME:-~/.config}/CipherGB_GBC/`.
+Use **Config → Controller...** to remap inputs; configuration pauses emulation. For original GB cartridges, **Config → Boot GB Rom in GBC** enables CGB compatibility mode and offers **Config → GBC Palette** presets; reset the cartridge to apply a core switch. **File → Reset** restarts the current cartridge. Preferences are stored under `${XDG_CONFIG_HOME:-~/.config}/CipherGB_GBC/` on Linux, and `%APPDATA%\CipherGB_GBC\` on Windows.
 
 Battery-backed SRAM saves use `.sav` sidecars adjacent to the selected ROM/ZIP path. Supported RTC cartridges can also use `.rtc` sidecars. Back up important saves and ensure write permission to that directory.
 
@@ -100,9 +123,10 @@ See [Build and testing](docs/BUILD_AND_TEST.md) for reproduction and model selec
 
 - DMG HBlank/STAT, OAM interrupt boundary and several HALT/PPU edge cases still have confirmed model-specific failing tests.
 - CGB PPU pixel/scroll timing and image-reference mismatches remain insufficiently verified on physical hardware; a visual mismatch alone is not an independent FAIL verdict.
-- Real link-cable peer emulation, printer integration, physical infrared pairing, exotic cartridge controllers and full portability beyond Linux/X11 are not guaranteed.
-- No application-level save-state menu or fullscreen mode is advertised in this build.
+- Real link-cable peer emulation, printer integration, physical infrared pairing, exotic cartridge controllers and complete coverage of all desktop devices are not guaranteed.
+- No application-level save-state menu or fullscreen mode is advertised in this build. On Windows, controller detection currently supports XInput index 0.
 - The original firmware and external test cartridges are not included; boot-bypass behavior differs from some physical startup conditions.
+- The Windows native frontend needs manual graphics/audio/gamepad testing on target Windows installations in addition to automated native builds and CTests.
 
 ## Documentation
 
@@ -112,7 +136,8 @@ See [Build and testing](docs/BUILD_AND_TEST.md) for reproduction and model selec
 | [Build and testing](docs/BUILD_AND_TEST.md) | Build dependencies, native CTests and external ROM protocol |
 | [Architecture](docs/ARCHITECTURE.md) | Two-core structure, build-time model split, frontend and public APIs |
 | [System completeness & accuracy audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md) | Full DMG/CGB subsystem assessment and test-ROM statistics |
-| [v0.2 release notes](docs/RELEASE_NOTES_v0.2.md) | Scope, tested configurations and limitations |
+| [v0.2.1 release notes](docs/RELEASE_NOTES_v0.2.1.md) | Windows and Linux binaries, installation, and limitations |
+| [v0.2 release notes](docs/RELEASE_NOTES_v0.2.md) | Previous version baseline |
 | [Legal and attribution](docs/LEGAL_AND_ATTRIBUTION.md) | Copyright, trademark, artwork and license caveats |
 | [Contributing](CONTRIBUTING.md) | Reporting defects and developing hardware-accurate changes |
 
@@ -122,4 +147,4 @@ See [Build and testing](docs/BUILD_AND_TEST.md) for reproduction and model selec
 
 **Licensing:** No general open-source license has been granted by this source repository. The project owner must choose and authorize any license; third-party notices and asset rights remain subject to review. See [Legal and attribution](docs/LEGAL_AND_ATTRIBUTION.md).
 
-*HodgkinsStudios · CipherGB_GBC v0.2 experimental source preview.*
+*HodgkinsStudios · CipherGB_GBC v0.2.1 experimental cross-platform prerelease.*
