@@ -58,6 +58,9 @@ if(CIPHER_BUILD_FRONTEND)
   find_package(ZLIB REQUIRED)
   if(WIN32)
     add_executable(CipherGB_GBC WIN32 src/frontend/WindowsMain.cpp src/frontend/RomArchive.cpp)
+    if(MINGW)
+      target_link_options(CipherGB_GBC PRIVATE -municode)
+    endif()
     target_link_libraries(CipherGB_GBC PRIVATE CipherGB_Core CipherGBC_Core ZLIB::ZLIB
       user32 gdi32 comdlg32 shell32 winmm)
     # Keep MSVC and MinGW builds supported independently of host-specific flags.
