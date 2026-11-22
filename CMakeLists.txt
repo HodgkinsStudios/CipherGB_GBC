@@ -286,7 +286,9 @@ if(CIPHER_BUILD_TESTS)
   target_link_libraries(cipher_cp32_palette_core PRIVATE CipherGBC_Core)
   set_target_properties(cipher_cp32_palette_core PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/built/tests" BUILD_RPATH "$ORIGIN/..")
   add_test(NAME cp32_cgb_manual_compat_palettes COMMAND cipher_cp32_palette_core)
-  if(CIPHER_BUILD_FRONTEND)
+  # The CP32 options test depends on XDG_CONFIG_HOME, mkdtemp and the X11 viewport.
+  # Windows stores its native frontend settings in APPDATA; this X11 test is not applicable.
+  if(CIPHER_BUILD_FRONTEND AND NOT WIN32)
     add_executable(cipher_cp32_ui_options tests/FrontendOptionsTests.cpp)
     target_include_directories(cipher_cp32_ui_options PRIVATE "${PROJECT_SOURCE_DIR}/src/frontend")
     set_target_properties(cipher_cp32_ui_options PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/built/tests")
