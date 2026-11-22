@@ -131,7 +131,10 @@ jobs:
           gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' > assets.txt
           grep -qx 'CipherGB_GBC-v0.2.1-Linux-x64.zip' assets.txt
           grep -qx 'CipherGB_GBC-v0.2.1-Windows-x64.zip' assets.txt
-          # The release tag must identify the exact validated branch commit, not an
-          # earlier draft created during one of the development pushes.
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v0.2.1" -f sha="$GITHUB_SHA" -F force=true
-          gh release edit v0.2.1 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          # A draft release may not have a Git tag until it is published.
+          # Assign the verified SHA when publishing, then correct any older tag.
+          gh release edit v0.2.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --prerelease
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.2.1" --jq '.object.sha')
+          if [ "$tag_sha" != "$GITHUB_SHA" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v0.2.1" -f sha="$GITHUB_SHA" -F force=true
+          fi
