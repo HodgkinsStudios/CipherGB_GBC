@@ -1,0 +1,117 @@
+name: v0.2.1 Windows and Linux builds
+
+on:
+  push:
+    branches: ['0.2.1']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux x64 build + regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake libx11-dev zlib1g-dev xvfb
+      - name: Configure
+        run: cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
+      - name: Build GB core, GBC core, frontend, and test programs
+        run: cmake --build build/ci --parallel 2
+      - name: Native tests (Xvfb)
+        run: xvfb-run -a ctest --test-dir build/ci --output-on-failure
+      - name: Package Linux x64 executable and both core libraries
+        run: |
+          mkdir -p dist/CipherGB_GBC-v0.2.1-Linux-x64
+          cp built/CipherGB_GBC built/libCipherGB_Core.so* built/libCipherGBC_Core.so* dist/CipherGB_GBC-v0.2.1-Linux-x64/
+          cp docs/RELEASE_NOTES_v0.2.1.md dist/CipherGB_GBC-v0.2.1-Linux-x64/README.txt
+          cd dist
+          cmake -E tar cf CipherGB_GBC-v0.2.1-Linux-x64.zip --format=zip CipherGB_GBC-v0.2.1-Linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CipherGB_GBC-v0.2.1-Linux-x64
+          path: dist/CipherGB_GBC-v0.2.1-Linux-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows x64 build + regression tests
+    runs-on: windows-2022
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-zlib
+      - name: Configure MinGW-w64 native Win32 build
+        run: cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
+      - name: Build both DLL cores, native Win32 frontend, and tests
+        run: cmake --build build/ci --parallel 2
+      - name: Run Windows native core regression suite
+        run: |
+          export PATH="$PWD/built:/mingw64/bin:$PATH"
+          ctest --test-dir build/ci --output-on-failure
+      - name: Package Windows x64 binaries and MinGW runtime dependencies
+        run: |
+          stage="dist/CipherGB_GBC-v0.2.1-Windows-x64"
+          mkdir -p "$stage"
+          cp built/CipherGB_GBC.exe built/libCipherGB_Core.dll built/libCipherGBC_Core.dll "$stage/"
+          for dll in zlib1.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do
+            if [ -f "/mingw64/bin/$dll" ]; then cp "/mingw64/bin/$dll" "$stage/"; fi
+          done
+          cp docs/RELEASE_NOTES_v0.2.1.md "$stage/README.txt"
+          cd dist
+          cmake -E tar cf CipherGB_GBC-v0.2.1-Windows-x64.zip --format=zip CipherGB_GBC-v0.2.1-Windows-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CipherGB_GBC-v0.2.1-Windows-x64
+          path: dist/CipherGB_GBC-v0.2.1-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  prerelease:
+    name: Publish v0.2.1 pre-release with both builds
+    if: github.event_name == 'push' && github.ref == 'refs/heads/0.2.1'
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CipherGB_GBC-v0.2.1-*
+          path: release
+          merge-multiple: true
+      - name: Publish experimental multi-platform pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.1
+          target_commitish: \${{ github.sha }}
+          name: CipherGB_GBC v0.2.1 (Windows + Linux prerelease)
+          prerelease: true
+          draft: false
+          generate_release_notes: false
+          body: |
+            Experimental v0.2.1 release, built and tested for Windows x64 and Linux x64.
+            Includes both the original DMG core and separate GBC core on both platforms.
+            Portable Windows build uses native Win32/GDI, XInput and WinMM; Linux retains X11/SDL2 runtime integration.
+            No copyrighted game ROMs or boot ROMs are included.
+            Hardware accuracy remains experimental; read the repository audit.
+          files: release/*.zip
+          fail_on_unmatched_files: true
