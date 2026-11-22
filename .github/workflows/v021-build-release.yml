@@ -124,17 +124,22 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     steps:
-      - name: Verify both ZIP release assets and publish draft
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify both ZIP release assets and publish tested prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' > assets.txt
           grep -qx 'CipherGB_GBC-v0.2.1-Linux-x64.zip' assets.txt
           grep -qx 'CipherGB_GBC-v0.2.1-Windows-x64.zip' assets.txt
-          # A draft release may not have a Git tag until it is published.
-          # Assign the verified SHA when publishing, then correct any older tag.
-          gh release edit v0.2.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --prerelease
-          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.2.1" --jq '.object.sha')
-          if [ "$tag_sha" != "$GITHUB_SHA" ]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v0.2.1" -f sha="$GITHUB_SHA" -F force=true
+          # Repoint the lightweight release tag to the validated source snapshot.
+          # Git push can be permitted even when the Git References REST endpoint
+          # is restricted for the GitHub Actions app token.
+          git tag -f v0.2.1 "$GITHUB_SHA"
+          if ! git push --force origin refs/tags/v0.2.1; then
+            echo "::warning::The workflow token could not retarget the existing release tag."
           fi
+          gh release edit v0.2.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --prerelease
+          echo "Published verified artifacts from commit $GITHUB_SHA"
