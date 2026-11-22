@@ -33,7 +33,7 @@ cmake --build build/test --parallel 4
 xvfb-run -a ctest --test-dir build/test --output-on-failure
 ```
 
-With frontend disabled, 68 CTests are registered; Linux frontend-enabled configuration registers 70. Windows excludes the Linux X11 controller settings regression (but retains the frontend options regression), so registers 69. Other convenience scripts are `scripts/build-all.sh` and `scripts/build.sh`. `CodeBlocks/CipherGB_GBC.workspace` is provided for users of Code::Blocks; its GUI build was not separately verified in CP027.
+With frontend disabled, 68 CTests are registered; Linux frontend-enabled configuration registers 70. Windows omits the two Linux/X11-specific settings tests, so its native frontend-enabled configuration registers 68. The shared ZIP loader suite runs on both systems with portable temporary-directory handling. Other convenience scripts are `scripts/build-all.sh` and `scripts/build.sh`. `CodeBlocks/CipherGB_GBC.workspace` is provided for users of Code::Blocks; its GUI build was not separately verified in CP027.
 
 ## Windows x64 (native MinGW-w64)
 
