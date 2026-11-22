@@ -71,6 +71,34 @@ jobs:
         run: |
           export PATH="$PWD/built:/mingw64/bin:$PATH"
           ctest --test-dir build/ci --output-on-failure
+      - name: Smoke-test native Win32 frontend with synthetic GB and GBC cartridges
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'built/CipherGB_GBC.exe'
+          if (-not (Test-Path $exe)) { throw 'Windows frontend EXE not found' }
+          foreach ($model in @('GB', 'GBC')) {
+            $rom = [byte[]]::new(32768)
+            $rom[0x100] = 0x00
+            $label = [System.Text.Encoding]::ASCII.GetBytes("CI" + $model)
+            [Array]::Copy($label, 0, $rom, 0x134, $label.Length)
+            if ($model -eq 'GBC') { $rom[0x143] = 0xc0 }
+            $rom[0x147] = 0
+            $rom[0x148] = 0
+            $rom[0x149] = 0
+            $path = Join-Path $env:RUNNER_TEMP ("ciphergb-v021-smoke-" + $model + ".gbc")
+            [System.IO.File]::WriteAllBytes($path, $rom)
+            $proc = Start-Process -FilePath $exe -ArgumentList ('"' + $path + '"') -PassThru
+            try {
+              Start-Sleep -Seconds 2
+              $proc.Refresh()
+              if ($proc.HasExited) {
+                throw ("Win32 frontend terminated during " + $model + " ROM smoke test (code " + $proc.ExitCode + ")")
+              }
+              Write-Host ("Win32 " + $model + " core + GUI process stayed running")
+            } finally {
+              if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            }
+          }
       - name: Package Windows x64 binaries and MinGW runtime dependencies
         run: |
           stage="dist/CipherGB_GBC-v0.2.1-Windows-x64"
