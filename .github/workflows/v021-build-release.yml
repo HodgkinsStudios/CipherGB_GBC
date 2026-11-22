@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   linux:
@@ -34,15 +34,19 @@ jobs:
           cp docs/RELEASE_NOTES_v0.2.1.md dist/CipherGB_GBC-v0.2.1-Linux-x64/README.txt
           cd dist
           cmake -E tar cf CipherGB_GBC-v0.2.1-Linux-x64.zip --format=zip CipherGB_GBC-v0.2.1-Linux-x64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CipherGB_GBC-v0.2.1-Linux-x64
-          path: dist/CipherGB_GBC-v0.2.1-Linux-x64.zip
-          if-no-files-found: error
-          retention-days: 30
+      - name: Create draft prerelease and upload tested Linux build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/0.2.1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v0.2.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CipherGB_GBC v0.2.1 (Windows + Linux prerelease)" --notes-file docs/RELEASE_NOTES_v0.2.1.md --draft --prerelease
+          fi
+          gh release upload v0.2.1 dist/CipherGB_GBC-v0.2.1-Linux-x64.zip --clobber --repo "$GITHUB_REPOSITORY"
 
   windows:
     name: Windows x64 build + regression tests
+    needs: linux
     runs-on: windows-2022
     timeout-minutes: 50
     defaults:
@@ -78,40 +82,25 @@ jobs:
           cp docs/RELEASE_NOTES_v0.2.1.md "$stage/README.txt"
           cd dist
           cmake -E tar cf CipherGB_GBC-v0.2.1-Windows-x64.zip --format=zip CipherGB_GBC-v0.2.1-Windows-x64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CipherGB_GBC-v0.2.1-Windows-x64
-          path: dist/CipherGB_GBC-v0.2.1-Windows-x64.zip
-          if-no-files-found: error
-          retention-days: 30
+      - name: Upload tested Windows build directly to draft prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/0.2.1'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v0.2.1 dist/CipherGB_GBC-v0.2.1-Windows-x64.zip --clobber --repo $env:GITHUB_REPOSITORY
 
   prerelease:
-    name: Publish v0.2.1 pre-release with both builds
+    name: Publish tested Windows + Linux prerelease
     if: github.event_name == 'push' && github.ref == 'refs/heads/0.2.1'
     needs: [linux, windows]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: CipherGB_GBC-v0.2.1-*
-          path: release
-          merge-multiple: true
-      - name: Publish experimental multi-platform pre-release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.2.1
-          target_commitish: \${{ github.sha }}
-          name: CipherGB_GBC v0.2.1 (Windows + Linux prerelease)
-          prerelease: true
-          draft: false
-          generate_release_notes: false
-          body: |
-            Experimental v0.2.1 release, built and tested for Windows x64 and Linux x64.
-            Includes both the original DMG core and separate GBC core on both platforms.
-            Portable Windows build uses native Win32/GDI, XInput and WinMM; Linux retains X11/SDL2 runtime integration.
-            No copyrighted game ROMs or boot ROMs are included.
-            Hardware accuracy remains experimental; read the repository audit.
-          files: release/*.zip
-          fail_on_unmatched_files: true
+      - name: Verify both ZIP release assets and publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' > assets.txt
+          grep -qx 'CipherGB_GBC-v0.2.1-Linux-x64.zip' assets.txt
+          grep -qx 'CipherGB_GBC-v0.2.1-Windows-x64.zip' assets.txt
+          gh release edit v0.2.1 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
