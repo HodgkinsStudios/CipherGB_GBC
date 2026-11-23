@@ -5,7 +5,6 @@
 #include "cipher_gbc_core_api.h"
 #include <zlib.h>
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 namespace {
 using Bytes = std::vector<uint8_t>;
@@ -74,18 +74,10 @@ Bytes zip(const std::vector<Item>& entries) {
 }
 } // namespace
 int main(){
-    // mkdtemp is POSIX-only: create an isolated test directory portably.
-    const auto base=std::filesystem::temp_directory_path();
-    const auto nonce=std::chrono::steady_clock::now().time_since_epoch().count();
-    std::filesystem::path root;
-    bool created=false;
-    for(int attempt=0;attempt<128 && !created;++attempt){
-        root=base/("ciphergbzip-"+std::to_string(nonce)+"-"+std::to_string(attempt));
-        std::error_code ec;
-        created=std::filesystem::create_directory(root,ec);
-        require(!ec || ec==std::errc::file_exists,"temporary directory");
-    }
-    require(created,"create isolated temporary test directory");
+    char tmpl[]="/tmp/ciphergbzipXXXXXX";
+    const char* dirname=mkdtemp(tmpl);
+    require(dirname!=nullptr,"mkdtemp");
+    const std::filesystem::path root(dirname);
     auto gb=cartridge(false),gbc=cartridge(true);
     const auto raw=root/"cart.GB";
     write_file(raw,gb);
