@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
-#include <filesystem>
 #include <limits>
 #include <utility>
 #include <zlib.h>
@@ -170,7 +169,7 @@ bool load_zip(std::ifstream& f, uint64_t file_size, RomFile& out, std::string& e
 
 bool read_rom_file(const std::string& path, RomFile& out, std::string& error) {
     error.clear();
-    std::ifstream f(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) { error = "Could not open ROM file"; return false; }
     const auto length = f.tellg();
     if (length < 0) { error = "Could not determine ROM file size"; return false; }
