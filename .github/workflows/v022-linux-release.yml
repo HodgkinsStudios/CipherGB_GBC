@@ -1,0 +1,94 @@
+name: v0.2.2 Linux x64 build and prerelease
+
+on:
+  push:
+    branches: ['0.2.2']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x64-release:
+    name: Build Linux executable, run 70 tests, publish binary prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux/X11 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake libx11-dev zlib1g-dev xvfb unzip python3
+      - name: Configure Release build of both cores and X11 frontend
+        run: cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
+      - name: Compile Linux x64 executable and both shared core libraries
+        run: cmake --build build/release --parallel 2
+      - name: Run full 70-test Linux native regression suite
+        run: xvfb-run -a ctest --test-dir build/release --output-on-failure
+      - name: Smoke-test actual X11 executable with synthetic GB and GBC cartridges
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          for model in ('gb', 'gbc'):
+              rom = bytearray(32768)
+              rom[0x100] = 0
+              rom[0x134:0x13b] = b'CITEST0'
+              rom[0x143] = 0xc0 if model == 'gbc' else 0
+              (root / ('ciphergb-smoke-' + model + '.gbc')).write_bytes(rom)
+          PY
+          for model in gb gbc; do
+            set +e
+            xvfb-run -a timeout 3s ./built/CipherGB_GBC "$RUNNER_TEMP/ciphergb-smoke-$model.gbc" >"$RUNNER_TEMP/smoke-$model.log" 2>&1
+            exit_status=$?
+            set -e
+            if [ "$exit_status" -ne 124 ]; then
+              cat "$RUNNER_TEMP/smoke-$model.log"
+              echo "::error::Linux frontend unexpectedly stopped during $model startup (status=$exit_status)"
+              exit 1
+            fi
+            echo "PASS: Linux/X11 $model frontend remained running with synthetic ROM"
+          done
+      - name: Package executable plus both real Linux core shared libraries
+        run: |
+          stage="dist/CipherGB_GBC-v0.2.2-Linux-x64"
+          mkdir -p "$stage"
+          cp -a built/CipherGB_GBC built/libCipherGB_Core.so* built/libCipherGBC_Core.so* "$stage/"
+          cp docs/RELEASE_NOTES_v0.2.2.md "$stage/README.txt"
+          test -x "$stage/CipherGB_GBC"
+          test -s "$stage/libCipherGB_Core.so.0.2.2"
+          test -s "$stage/libCipherGBC_Core.so.0.2.2"
+          if ldd "$stage/CipherGB_GBC" | grep -q 'not found'; then
+            echo "::error::The release executable has missing dynamic dependencies"
+            ldd "$stage/CipherGB_GBC"
+            exit 1
+          fi
+          cd dist
+          cmake -E tar cf CipherGB_GBC-v0.2.2-Linux-x64.zip --format=zip CipherGB_GBC-v0.2.2-Linux-x64
+          unzip -tq CipherGB_GBC-v0.2.2-Linux-x64.zip
+          sha256sum CipherGB_GBC-v0.2.2-Linux-x64.zip > CipherGB_GBC-v0.2.2-Linux-x64.zip.sha256
+      - name: Publish v0.2.2 experimental Linux-only prerelease with compiled binary
+        if: github.event_name == 'push' && github.ref == 'refs/heads/0.2.2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.2.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.2.2" --jq '.object.sha')
+            if [ "$tag_commit" != "$GITHUB_SHA" ]; then
+              echo "::error::Existing v0.2.2 release tag points to $tag_commit, not tested commit $GITHUB_SHA"
+              exit 1
+            fi
+            gh release upload v0.2.2 dist/CipherGB_GBC-v0.2.2-Linux-x64.zip dist/CipherGB_GBC-v0.2.2-Linux-x64.zip.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create v0.2.2 \
+              dist/CipherGB_GBC-v0.2.2-Linux-x64.zip \
+              dist/CipherGB_GBC-v0.2.2-Linux-x64.zip.sha256 \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "CipherGB_GBC v0.2.2 (Linux x64 prerelease)" \
+              --notes-file docs/RELEASE_NOTES_v0.2.2.md \
+              --prerelease
+          fi
