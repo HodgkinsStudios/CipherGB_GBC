@@ -1,4 +1,4 @@
-# CipherGB_GBC — Build and Testing (v0.2.1)
+# CipherGB_GBC — Build and Testing (v0.2.2)
 
 ## Prerequisites
 
@@ -9,7 +9,7 @@ sudo apt update
 sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev xvfb python3
 ```
 
-Requirements: C++17, CMake ≥ 3.16 and zlib development libraries. On Linux the frontend requires X11; on Windows the frontend uses native Win32. Linux gamepads require SDL2 at runtime; Windows gamepads use XInput. Core-only builds do not need a display.
+Requirements: C++17, CMake ≥ 3.16, X11 and zlib development libraries. Gamepads require an SDL2 runtime; headless builds do not need an X11 display.
 
 ## Production (no test binaries)
 
@@ -33,45 +33,15 @@ cmake --build build/test --parallel 4
 xvfb-run -a ctest --test-dir build/test --output-on-failure
 ```
 
-With frontend disabled, 68 CTests are registered; Linux frontend-enabled configuration registers 70. Windows omits the two Linux/X11-specific settings tests, so its native frontend-enabled configuration registers 68. The shared ZIP loader suite runs on both systems with portable temporary-directory handling. Other convenience scripts are `scripts/build-all.sh` and `scripts/build.sh`. `CodeBlocks/CipherGB_GBC.workspace` is provided for users of Code::Blocks; its GUI build was not separately verified in CP027.
+With frontend disabled, 68 CTests are registered; frontend-enabled configuration registers 70. Other convenience scripts are `scripts/build-all.sh` and `scripts/build.sh`. `CodeBlocks/CipherGB_GBC.workspace` is provided for users of Code::Blocks; its GUI build was not separately verified in CP027.
 
-## Windows x64 (native MinGW-w64)
+## Linux x64 binary prerelease
 
-Use an MSYS2 MinGW64 terminal with GCC, CMake, Ninja and zlib installed:
+The `0.2.2` release workflow (`.github/workflows/v022-linux-release.yml`) compiles the Linux executable and **both core shared libraries** on Ubuntu, runs all 70 frontend-enabled CTests under Xvfb, packages the Linux binaries and a SHA-256 checksum, then publishes `v0.2.2` as a prerelease only after those steps pass.
 
-```bash
-pacman -S --needed mingw-w64-x86_64-{gcc,cmake,ninja,zlib}
-cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
-cmake --build build/windows --parallel 4
-PATH="$PWD/built:/mingw64/bin:$PATH" ctest --test-dir build/windows --output-on-failure
-```
+The downloadable ZIP is `CipherGB_GBC-v0.2.2-Linux-x64.zip`. Extract the entire `CipherGB_GBC-v0.2.2-Linux-x64/` directory, retain both shared libraries and their versioned links alongside `CipherGB_GBC`, and run `./CipherGB_GBC` on a Linux desktop with X11 and zlib runtime libraries available. No user ROMs, boot ROMs or test ROMs are included in the binary.
 
-The Windows executable is `built/CipherGB_GBC.exe` and its two
-independent core DLLs are `built/libCipherGB_Core.dll` and
-`built/libCipherGBC_Core.dll`. The EXE is a native Win32 GUI executable,
-not a Linux binary under emulation. Bundle MinGW runtime DLLs (including
-zlib1.dll, libstdc++-6.dll, libgcc_s_seh-1.dll and libwinpthread-1.dll if used)
-with the distributed Windows EXE. The v0.2.1 GitHub Actions Windows job builds
-on a hosted Windows runner and packages these dependencies.
-
-There are two categories of checks: native headless CTests for both core
-libraries and Windows GUI operation, which requires target-system interaction
-to verify file dialogs, graphics, audio, keyboard/controller remapping and
-battery files. Passing native CTests is not proof that all GUI functions have
-been manually verified.
-
-## Cross-platform CI and release
-
-`.github/workflows/v021-build-release.yml` runs Linux and Windows
-native builds plus CTests. The prerelease stage runs only on a push to the
-`0.2.1` branch and only after both build/test jobs succeed.
-It produces two archives:
-
-- `CipherGB_GBC-v0.2.1-Linux-x64.zip`
-- `CipherGB_GBC-v0.2.1-Windows-x64.zip`
-
-Compiled binaries are GitHub Actions artifacts and release assets; do not
-commit them to the source tree.
+The project is **Linux/X11-only** as of v0.2.2. The native Windows frontend, platform-specific build settings and cross-platform release workflow from v0.2.1 have been removed. Historical tags remain available for provenance, but no Windows binaries are built or attached to v0.2.2.
 
 ## External ROM evaluation
 
@@ -87,4 +57,4 @@ After the full build, use `scripts/smoke_dual_core.sh`, `scripts/smoke_pixels.sh
 
 ## Clean repository
 
-Build output appears under `build/` or `built/` and is ignored by Git. No compiled outputs, copyrighted ROMs, firmware, RTC sidecars or user save data should be committed. The v0.2 GitHub repository publishes implementation and test **source**, not executable artifacts.
+Build output appears under `build/` or `built/` and is ignored by Git. No compiled outputs, copyrighted ROMs, firmware, RTC sidecars or user save data should be committed. The Git repository tracks only implementation and test **source**. The v0.2.2 Linux binary is attached to a GitHub prerelease; compiled output remains excluded from Git commits.
