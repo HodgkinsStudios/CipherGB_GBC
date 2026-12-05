@@ -193,19 +193,21 @@ unsigned Machine::execute(){
  uint8_t op=fetch8();
  unsigned cycles=4;
  if(op>=0x40&&op<=0x7f){
-  #ifndef CIPHER_ENABLE_CGB
   if(op==0x76){
    // EI takes effect after the following instruction. If that instruction
    // is HALT, the just-enabled IME takes precedence over HALT's bug path:
    // the pending interrupt is serviced normally on the next M-cycle.
    // DI;HALT with a pending interrupt still takes the classic halt-bug path.
    const bool ime_effective_after_halt=cpu_.ime || cpu_.ime_delay==1;
+ #ifdef CIPHER_ENABLE_CGB
+   // A pending IRQ with EI still delayed returns to HALT itself: suppress
+   // the increment of the interrupted PC, not the vector's opcode fetch.
+   if(!cpu_.ime && cpu_.ime_delay==1 && (ie_&io_[0x0f]&31))--cpu_.pc;
+   else
+#endif
    if(!ime_effective_after_halt && (ie_&io_[0x0f]&31))cpu_.halt_bug=true;
    else cpu_.halted=true;
   }
-#else
-  if(op==0x76){if(!cpu_.ime&&(ie_&io_[0x0f]&31))cpu_.halt_bug=true;else cpu_.halted=true;}
-#endif
   else{int dst=(op>>3)&7,src=op&7;set_r(dst,get_r(src));cycles=(dst==6||src==6)?8:4;}
  }
  else if(op>=0x80&&op<=0xbf){alu((op>>3)&7,get_r(op&7));cycles=(op&7)==6?8:4;}

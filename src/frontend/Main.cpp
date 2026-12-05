@@ -1,4 +1,4 @@
-// CipherGB_GBC v0.1 — Created by Jacob Hodgkins
+// CipherGB_GBC v0.3 — Created by Jacob Hodgkins
 #include "cipher_core_api.h"
 #include "cipher_gbc_core_api.h"
 #include <filesystem>
@@ -8,6 +8,7 @@
 #include "Gamepad.hpp"
 #include "AudioOutput.hpp"
 #include "FrontendOptions.hpp"
+#include "CartridgeOptions.hpp"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <cstdlib>
@@ -60,7 +61,7 @@ const Api gbc{ciphergbc_create,ciphergbc_destroy,ciphergbc_load_rom,ciphergbc_se
     ciphergbc_audio_available,ciphergbc_audio_read,"GBC"};
 class App {
 public:
-    int run(const std::string& initial_rom="");
+    int run(const cipher::frontend::LaunchOptions& launch);
 private:
     Display* d_ = nullptr;
     int screen_ = 0;
@@ -108,7 +109,7 @@ private:
     void config_click(int x,int y);
     void show_config();
     void close_config();
-    void open_rom(const std::string& filename="");
+    void open_rom(const std::string& filename="",const cipher::frontend::CartridgeOptions& cart={});
     void reset_rom();
     bool save_ui_options();
     void save_battery();
@@ -370,7 +371,7 @@ void App::load_battery(const Api* api,CipherCore* core,const std::string& rom_pa
         }
     }
 }
-void App::open_rom(const std::string& filename) {
+void App::open_rom(const std::string& filename,const cipher::frontend::CartridgeOptions& cart) {
     menu_=0;
     const std::string file=filename.empty()?cipher::choose_rom_file():filename;
     if(file.empty()) { render_main(); return; }
@@ -381,7 +382,16 @@ void App::open_rom(const std::string& filename) {
         if (std::getenv("CIPHERGB_ROM_LOG")) std::cerr << "ROM load failed: " << status_ << '\n';
         render_main(); return;
     }
-    if (create_core_for_rom(loaded.bytes, file)) {
+    if (!cipher::frontend::apply_cartridge_options(loaded.bytes,cart,error)) {
+        status_=error;
+        std::cerr << "ROM metadata rejected: " << status_ << '\n';
+        render_main();return;
+    }
+    // Explicit configurations have separate save identities, so an incorrect
+    // mapper or RAM selection cannot overwrite an ordinary raw-ROM save.
+    const std::string save_identity=cart.active()?file+cart.save_suffix():file;
+    if (create_core_for_rom(loaded.bytes, save_identity)) {
+        if(cart.active())status_ += " [explicit " + cart.mapper + "]";
         if (!loaded.archive_entry.empty())
             status_ += " [ZIP: " + loaded.archive_entry + "]";
         if (std::getenv("CIPHERGB_ROM_LOG"))
@@ -619,8 +629,8 @@ void App::update_speed(Clock::time_point now){
     if(log_speed_)std::cerr<<"CipherGB_GBC runtime speed "<<measured_percent_
                            <<"% ("<<measured_fps_<<" FPS)"<<std::endl;
 }
-int App::run(const std::string& initial_rom) {
-    try { init(); if(!initial_rom.empty())open_rom(initial_rom); }
+int App::run(const cipher::frontend::LaunchOptions& launch) {
+    try { init(); if(!launch.file.empty())open_rom(launch.file,launch.cart); }
     catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; shutdown(); return 1; }
     reset_pacing();
     auto next_input_poll=Clock::now();
@@ -670,4 +680,10 @@ int App::run(const std::string& initial_rom) {
     shutdown();return 0;
 }
 }
-int main(int argc,char** argv) { App app;return app.run(argc>=2?argv[1]:""); }
+int main(int argc,char** argv) {
+    cipher::frontend::LaunchOptions launch;std::string error;
+    if(!cipher::frontend::parse_launch(argc,argv,launch,error)){std::cerr<<error<<'\n';return 2;}
+    if(launch.help){std::cout<<"Usage: CipherGB_GBC [--mapper ROM|MBC1|MB1M|MBC2|MBC3|MBC5] [--ram-bytes N] [--battery] [--rumble] [--timer] [ROM or ZIP]\n"
+        <<"Explicit metadata applies only to the initial ROM; no input files are modified.\n";return 0;}
+    App app;return app.run(launch);
+}

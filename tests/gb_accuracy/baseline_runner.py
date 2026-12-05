@@ -2,7 +2,7 @@
 """Run DMG-compatible tests against the GB core only, never the CGB core.
 
 Requires original user-supplied open-source test archive zips, kept outside source.
-Set CIPHER_GB_ROM_DIRECTORY to their parent directory (default /mnt/data),
+Set CIPHER_GB_ROM_DIRECTORY to their parent directory (default current working directory),
 or pass --archive-dir DIR. Bundled ROMs are intentionally not provided.
 """
 from __future__ import annotations
@@ -12,9 +12,9 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 ROOT=Path(__file__).resolve().parents[2]
-ARCHIVE_DIR=Path(os.environ.get('CIPHER_GB_ROM_DIRECTORY','/mnt/data'))
+ARCHIVE_DIR=Path(os.environ.get('CIPHER_GB_ROM_DIRECTORY','.'))
 ARCHIVES=[ARCHIVE_DIR/n for n in ('game-boy-test-roms-v7.0.zip','gb-test-roms-master.zip','MoonEye Tests.zip')]
-CORE=ROOT/'built/libCipherGB_Core.so.0.1.0'
+CORE=ROOT/'built/libCipherGB_Core.so'
 PALETTE={0xffe0f8d0:255,0xff88c070:170,0xff346856:85,0xff081820:0}
 LIB=None
 class CPU(ct.Structure):
@@ -177,7 +177,7 @@ def assess(test):
 
 def main():
  global ARCHIVES, CORE
- p=argparse.ArgumentParser();p.add_argument('--suites',nargs='*',default=[]);p.add_argument('--workers',type=int,default=4);p.add_argument('--output',type=Path,default=ROOT/'tests/gb_accuracy/full_results.csv');p.add_argument('--archive-dir',type=Path,default=ARCHIVE_DIR);p.add_argument('--core',type=Path,default=CORE);args=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--suites',nargs='*',default=[]);p.add_argument('--workers',type=int,default=4);p.add_argument('--output',type=Path,default=ROOT/'build/reports/gb/full_results.csv');p.add_argument('--archive-dir',type=Path,default=ARCHIVE_DIR);p.add_argument('--core',type=Path,default=CORE);args=p.parse_args()
  ARCHIVES=[args.archive_dir/n for n in ('game-boy-test-roms-v7.0.zip','gb-test-roms-master.zip','MoonEye Tests.zip')]
  CORE=args.core.resolve()
  items,excluded,hashes=get_items()

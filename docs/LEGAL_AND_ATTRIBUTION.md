@@ -1,4 +1,4 @@
-# CipherGB_GBC v0.2 — Legal and Attribution Notes
+# CipherGB_GBC v0.3 — Legal and Attribution Notes
 
 The project is independent and is not affiliated with, sponsored by or endorsed by Nintendo. Nintendo, Game Boy and Game Boy Color are third-party trademarks. The original HodgkinsStudios emblem is retained from the previous repository; the owner should confirm all rights to public distribution and any third-party imagery it depicts.
 

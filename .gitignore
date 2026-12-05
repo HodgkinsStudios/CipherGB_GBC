@@ -1,51 +1,39 @@
-# Generated binaries and build products
+# Local build products and IDE state
 /build/
 /built/
-/cmake-build-*/
 /CMakeFiles/
 /CMakeCache.txt
-/CTestTestfile.cmake
-/Testing/
-/compile_commands.json
+/cmake_install.cmake
+/Makefile
 *.o
-*.obj
-*.d
 *.a
 *.so
 *.so.*
-*.dll
-*.dylib
 *.exe
-
-# Code::Blocks, IDE and editor state
-*.layout
+*.dll
 *.depend
-*.cbTemp
-*.cbp.user
-*.workspace.user
-.idea/
-.vscode/
+*.layout
 __pycache__/
 *.py[cod]
-.pytest_cache/
+.venv/
 *.log
 *.tmp
-*.bak
-*.swp
-.DS_Store
-
-# Saves and external ROM/firmware inputs
+# User-owned cartridge images, firmware, saves and archives
+*.gb
+*.gbc
+*.gbx
+*.sgb
 *.sav
 *.rtc
 *.srm
 *.state
-*.ss
-*.gb
-*.gbc
+*.bios
 *.rom
-*.nes
 *.bin
-*.boot
 *.zip
 *.7z
-*.rar
+*.tar.gz
+# Locally generated diagnostic results
+/tests/gb_accuracy/full_results.csv
+/tests/gb_accuracy/GB_ROM_EXCLUSIONS.csv
+/tests/gbc_accuracy/GBC_ALL_ROM_RESULTS.csv

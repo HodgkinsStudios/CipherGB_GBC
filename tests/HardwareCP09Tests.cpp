@@ -42,14 +42,39 @@ void mbc1_multicart_wiring(){
  auto*c=load(bytes);
  ciphergb_debug_write(c,0x4000,2); // upper bits 2 -> sub-cart #2
  CHECK(ciphergb_debug_read(c,0x4000)==33); // ($20 + bank 1)
- ciphergb_debug_write(c,0x2000,0x10); // bank 0 forbidden in each 16-bank block
- CHECK(ciphergb_debug_read(c,0x4000)==33);
+ ciphergb_debug_write(c,0x2000,0x10); // bit 4 is disconnected after the five-bit zero decoder
+ CHECK(ciphergb_debug_read(c,0x4000)==32);
  ciphergb_debug_write(c,0x2000,0x0f);
  CHECK(ciphergb_debug_read(c,0x4000)==47);
  ciphergb_debug_write(c,0x6000,1); // mode 1: lower region follows sub-cart
  CHECK(ciphergb_debug_read(c,0x0000)==32);
- CHECK(ciphergb_debug_read(c,0x4000)==15);
+ CHECK(ciphergb_debug_read(c,0x4000)==47);
  ciphergb_destroy(c);
+}
+// Exhaust every BANK1 input, BANK2 latch and mode on both board wirings.
+void mbc1_complete_bank_matrix(){
+ for(bool multi:{false,true}){
+  auto bytes=rom(multi?64:128,0x01);
+  if(multi)for(unsigned game=0;game<4;++game)
+   for(unsigned b=0;b<48;++b)bytes[game*16u*0x4000u+0x104+b]=uint8_t(0x40+b);
+  auto*c=load(bytes);
+  for(unsigned mode=0;mode<2;++mode){
+   ciphergb_debug_write(c,0x6000,mode);
+   for(unsigned hi=0;hi<4;++hi){
+    ciphergb_debug_write(c,0x4000,hi);
+    const unsigned base=hi*(multi?16:32);
+    CHECK(ciphergb_debug_read(c,0x0000)==(mode?base:0));
+    for(unsigned v=0;v<256;++v){
+     ciphergb_debug_write(c,0x2000,v);
+     unsigned low=v%32;
+     if(low==0)low=1;
+     if(multi)low%=16;
+     CHECK(ciphergb_debug_read(c,0x4000)==base+low);
+    }
+   }
+  }
+  ciphergb_destroy(c);
+ }
 }
 void ram_capabilities(){
  auto*c=load(rom(2,0x00,0x03)); // a misleading RAM header cannot add a chip.
@@ -113,5 +138,5 @@ void timer_reload_interactions(){
  ciphergb_destroy(c);
 }
 }
-int main(){mbc2_full_a8_decoding();mbc1_multicart_wiring();ram_capabilities();dmg_post_boot_registers();timer_reload_interactions();
+int main(){mbc2_full_a8_decoding();mbc1_multicart_wiring();mbc1_complete_bank_matrix();ram_capabilities();dmg_post_boot_registers();timer_reload_interactions();
  std::puts("CP09 MBC2 A8 decode, SRAM capability, TIMA/TMA reload phases: PASS");}

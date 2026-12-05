@@ -38,6 +38,8 @@ int main(){
  need(rd(c,0xff55)==0xff && rd(c,0x800f)==0x3f,"block finished after 32 normal-speed CPU clocks");
  // HBlank VRAM DMA must transfer only one block per visible scanline.
  need(ciphergbc_load_rom(c,rom.data(),rom.size())==0,"reset HBlank test");
+ // Start the LCD at a known visible scanline for the HBlank timing test.
+ wr(c,0xff40,0);wr(c,0xff40,0x91);
  for(int i=0;i<32;i++)wr(c,uint16_t(0xc000+i),uint8_t(0x60+i));
  set_dma(c,0xc000,0x8000,0x81);
  need(rd(c,0xff55)==1,"two blocks pending");

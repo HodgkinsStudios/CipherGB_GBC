@@ -3,7 +3,7 @@
 from pathlib import Path
 import json,subprocess,re,sys
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=Path(sys.argv[1]) if len(sys.argv)>1 else Path('/mnt/data')
+SOURCE=Path(sys.argv[1]) if len(sys.argv)>1 else Path('.')
 EXE=ROOT/'built/tests/cipher_gbc_headless'
 NAMES=['bg_oam_priority.gbc','hblank_vram_dma.gbc','key0_lock_after_boot.gbc',
        'mbc_oob_sram_mbc1.gbc','mbc_oob_sram_mbc3.gbc','mbc_oob_sram_mbc5.gbc',

@@ -75,7 +75,7 @@ def capture(lib, data, max_tcycles, max_events, watch_pc):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--core',type=Path,required=True)
-    p.add_argument('--archive-dir',type=Path,default=Path('/mnt/data'))
+    p.add_argument('--archive-dir',type=Path,default=Path('.'))
     p.add_argument('--archive',default='game-boy-test-roms-v7.0.zip')
     p.add_argument('--rom',required=True,help='Archive member, e.g. gbmicrotest/hblank_int_scx1.gb')
     p.add_argument('--expected-sha256',default='',help='Optional exact ROM identity gate')

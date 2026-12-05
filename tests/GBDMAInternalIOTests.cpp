@@ -22,18 +22,18 @@ int main(){
   0xe0,0xd0,             // LDH (FFD0),A: save blocked result to HRAM
   0xf0,0x47,             // LDH A,(FF47): internal I/O read during DMA
   0xe0,0xd1,             // LDH (FFD1),A
-  0xfa,0xff,0xff,        // LD A,(FFFF): IE bus blocked per CP08 model
+  0xfa,0xff,0xff,        // LD A,(FFFF): IE is internal
   0xe0,0xd2,             // LDH (FFD2),A
   0x76                   // HALT
  };
  for(unsigned i=0;i<sizeof(code);i++)ciphergb_debug_write(core,0xff80+i,code[i]);
- ciphergb_debug_write(core,0xc000,0x65);
+ for(unsigned i=0;i<160;++i)ciphergb_debug_write(core,uint16_t(0xc000+i),0x65);
  ciphergb_run_cycles(core,172);
  std::fprintf(stderr,"DMA vals: BGP=%02x FFD0=%02x FFD1=%02x FFD2=%02x invalid=%u\n",ciphergb_debug_read(core,0xff47),ciphergb_debug_read(core,0xffd0),ciphergb_debug_read(core,0xffd1),ciphergb_debug_read(core,0xffd2),ciphergb_invalid_opcodes(core));
  expect(ciphergb_debug_read(core,0xff47)==0xe4,"DMA must not block internal BGP write");
- expect(ciphergb_debug_read(core,0xffd0)==0xff,"external WRAM read blocked during DMA");
+ expect(ciphergb_debug_read(core,0xffd0)==0x65,"contended external WRAM read observes source bus byte");
  expect(ciphergb_debug_read(core,0xffd1)==0xe4,"internal BGP read accessible during DMA");
- expect(ciphergb_debug_read(core,0xffd2)==0xff,"IE read remains blocked per CP08 DMG test");
+ expect(ciphergb_debug_read(core,0xffd2)==0x00,"IE read remains accessible during DMA");
  expect(ciphergb_invalid_opcodes(core)==0,"no invalid opcode");
  ciphergb_destroy(core);
  std::puts("CP30 DMG DMA internal I/O bus access PASS");

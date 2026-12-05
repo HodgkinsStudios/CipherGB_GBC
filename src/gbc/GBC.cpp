@@ -6,3 +6,5 @@
 extern "C" CIPHER_API int ciphergbc_select_dmg_palette(CipherCore* core, unsigned index) {
     return core ? core->machine.select_dmg_palette(index) : -1;
 }
+
+extern "C" CIPHER_API void ciphergbc_set_tilt(CipherCore* core,uint16_t x,uint16_t y){if(core)core->machine.set_tilt(x,y);}

@@ -42,6 +42,31 @@ void test_halt_pending_bug(const Api& a){
  a.run(c,8);auto s=a.cpu(c);check(s.pc==0x102 && s.halted==0,"HALT bug does not enter sleep");
  a.run(c,8);s=a.cpu(c);check(s.a==0x3e && s.pc==0x103,"HALT bug repeats opcode byte as immediate");a.destroy(c);
 }
+void test_ei_halt_pending_vector(const Api& a){
+ // EI's delayed enable coincides with HALT; the interrupt vector must
+ // fetch its own opcode and operands normally, not duplicate the JP opcode.
+ for(bool fast : {false,true}){
+  if(fast && !a.gbc)continue;
+  auto r=rom(a,{0xfb,0x76,0x3e,0x71,0x76});
+  if(fast){r[0x100]=0x10;r[0x101]=0;r[0x102]=0xfb;r[0x103]=0x76;r[0x104]=0x3e;r[0x105]=0x71;}
+  r[0x50]=0xc3;r[0x51]=0x80;r[0x52]=0x01;r[0x180]=0xd9;
+  auto* c=a.create();check(a.load(c,r)==0,"EI/HALT pending ROM load");
+  a.set(c,0xff40,0);a.set(c,0xff07,0);
+  if(fast){a.set(c,0xff4d,1);a.run(c,8204);}
+  a.set(c,0xffff,4);a.set(c,0xff0f,4);
+  a.run(c,8);check(a.cpu(c).ime==1,"EI matures at HALT boundary");
+  a.run(c,20);check(a.cpu(c).pc==0x50,"timer vector selected");
+  a.run(c,16);check(a.cpu(c).pc==0x180,"interrupt vector JP fetch is not corrupted by stale HALT bug");
+  if(a.gbc){
+   check(a.get(c,0xfffc)==(fast?3:1) && a.get(c,0xfffd)==1,"EI/HALT pending IRQ pushes HALT address");
+   a.run(c,16);check(a.cpu(c).pc==(fast?0x103:0x101),"RETI resumes at HALT");
+   a.run(c,4);check(a.cpu(c).halted!=0 && a.cpu(c).pc==(fast?0x104:0x102),"HALT executes again and sleeps");
+   a.set(c,0xff0f,4);a.run(c,20);a.run(c,16);a.run(c,16);
+  }else a.run(c,16);
+  check(a.cpu(c).pc==(fast?0x104:0x102),"RETI after wake resumes after HALT");
+  a.run(c,8);check(a.cpu(c).a==0x71,"next instruction receives its correct operand");a.destroy(c);
+ }
+}
 void test_halt_resume_no_bug(const Api& a){
  auto r=rom(a,{0xf3,0x76,0x3e,0x71,0x00});auto* c=a.create();check(a.load(c,r)==0,"HALT resume ROM load");
  a.set(c,0xffff,1);a.set(c,0xff0f,0);
@@ -132,6 +157,6 @@ void test_speed_reverse(){
 }
 } // namespace
 int main(){
- for(const Api a:{Api{false},Api{true}}){test_di_cancels_ei(a);test_ei_ei_not_rearmed(a);test_halt_pending_bug(a);test_halt_resume_no_bug(a);test_interrupt_priority(a);test_reti_immediate(a);test_stop_idle_and_joypad_wake(a);test_stop_ignores_unrelated_pending_irq(a);}
+ for(const Api a:{Api{false},Api{true}}){test_di_cancels_ei(a);test_ei_ei_not_rearmed(a);test_halt_pending_bug(a);test_ei_halt_pending_vector(a);test_halt_resume_no_bug(a);test_interrupt_priority(a);test_reti_immediate(a);test_stop_idle_and_joypad_wake(a);test_stop_ignores_unrelated_pending_irq(a);}
  test_speed_pause();test_speed_reverse();std::puts("CP19 CPU / EI-DI / HALT / IRQ / RETI / CGB speed-pause: PASS");
 }

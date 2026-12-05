@@ -10,8 +10,8 @@ from pathlib import Path
 
 BASE=Path(__file__).resolve().parents[2]
 SOURCE=BASE
-LIB_PATH=SOURCE/'built/libCipherGBC_Core.so.0.1.0'
-ARCHIVE_DIR=Path(os.environ.get('CIPHER_GBC_ROM_DIRECTORY','/mnt/data'))
+LIB_PATH=SOURCE/'built/libCipherGBC_Core.so'
+ARCHIVE_DIR=Path(os.environ.get('CIPHER_GBC_ROM_DIRECTORY','.'))
 TEST_ZIPS=[ARCHIVE_DIR/n for n in ('game-boy-test-roms-v7.0.zip','gb-test-roms-master.zip','MoonEye Tests.zip','gbc_colorbars_v1.0..zip')]
 LOCAL_ROM_NAMES=('bg_oam_priority.gbc','hblank_vram_dma.gbc','key0_lock_after_boot.gbc','mbc_oob_sram_mbc1.gbc','mbc_oob_sram_mbc3.gbc','mbc_oob_sram_mbc5.gbc','oam_internal_priority.gbc','ppu_disabled_state.gbc')
 LIB=None
@@ -167,7 +167,7 @@ def assess(t):
 
 def main():
  global LIB_PATH,ARCHIVE_DIR,TEST_ZIPS
- parser=argparse.ArgumentParser();parser.add_argument('--archive-dir',type=Path,default=ARCHIVE_DIR);parser.add_argument('--core',type=Path,default=LIB_PATH);parser.add_argument('--workers',type=int,default=6);parser.add_argument('--output',type=Path,default=BASE/'GBC_ALL_ROM_RESULTS.csv');parser.add_argument('--only',choices=('ALL','CGB_ONLY','DUAL_MODE','GB_COMPAT'),default='ALL');args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--archive-dir',type=Path,default=ARCHIVE_DIR);parser.add_argument('--core',type=Path,default=LIB_PATH);parser.add_argument('--workers',type=int,default=6);parser.add_argument('--output',type=Path,default=BASE/'build/reports/gbc/GBC_ALL_ROM_RESULTS.csv');parser.add_argument('--only',choices=('ALL','CGB_ONLY','DUAL_MODE','GB_COMPAT'),default='ALL');args=parser.parse_args()
  LIB_PATH=args.core.resolve();ARCHIVE_DIR=args.archive_dir.resolve();TEST_ZIPS=[ARCHIVE_DIR/n for n in ('game-boy-test-roms-v7.0.zip','gb-test-roms-master.zip','MoonEye Tests.zip','gbc_colorbars_v1.0..zip')]
  if not LIB_PATH.exists():parser.error('GBC core shared library missing')
  allc,sums,excluded=collect();tasks=[t for t in allc if not t['duplicate_of'] and (args.only=='ALL' or t['category']==args.only)];t0=time.monotonic()
@@ -195,7 +195,7 @@ def main():
  unique=list(results.values());counts=collections.Counter(r['status'] for r in unique)
  summaries={cat:dict(collections.Counter(r['status'] for r in unique if r['category']==cat)) for cat in ('CGB_ONLY','DUAL_MODE','GB_COMPAT')}
  bysuite={g:dict(collections.Counter(x['status'] for x in unique if x['suite']==g)) for g in sorted({r['suite'] for r in unique})}
- info={'source_checkpoint':'CP025 based strictly on CP024','core_sha256':hashlib.sha256(LIB_PATH.read_bytes()).hexdigest(),'test_archive_sha256':sums,'archive_rom_entries':len(allc),'unique_roms_tested':len(tasks),'unique_result_statuses':dict(counts),'unique_by_cartridge_header':summaries,'per_suite':bysuite,'runtime_seconds':round(time.monotonic()-t0,2),'note':'Visual differences are not automatically hardware FAIL. GBMicrotest targets DMG hardware; CGB results are informational. 0x00 flags are GBC backwards-compatibility tests.'}
+ info={'source_version':'v0.3','core_sha256':hashlib.sha256(LIB_PATH.read_bytes()).hexdigest(),'test_archive_sha256':sums,'archive_rom_entries':len(allc),'unique_roms_tested':len(tasks),'unique_result_statuses':dict(counts),'unique_by_cartridge_header':summaries,'per_suite':bysuite,'runtime_seconds':round(time.monotonic()-t0,2),'note':'Visual differences are not automatically hardware FAIL. GBMicrotest targets DMG hardware; CGB results are informational. 0x00 flags are GBC backwards-compatibility tests.'}
  (args.output.with_suffix('.json')).write_text(json.dumps(info,indent=2))
  print('FINAL SUMMARY',json.dumps(info,indent=2),flush=True)
 if __name__=='__main__':main()

@@ -33,7 +33,7 @@ bool rom_entry(const std::string& name) {
     const size_t slash = name.find_last_of("/\\");
     const std::string basename = name.substr(slash == std::string::npos ? 0 : slash + 1);
     if (basename.rfind("._", 0) == 0) return false;
-    return ends_with_ci(basename, ".gb") || ends_with_ci(basename, ".gbc");
+    return ends_with_ci(basename, ".gb") || ends_with_ci(basename, ".gbc") || ends_with_ci(basename, ".gbx");
 }
 bool read_at(std::ifstream& f, uint64_t offset, uint8_t* dest, size_t size, uint64_t file_size) {
     if (offset > file_size || size > file_size - offset ||
@@ -112,7 +112,7 @@ bool load_zip(std::ifstream& f, uint64_t file_size, RomFile& out, std::string& e
         pos += static_cast<size_t>(length);
     }
     if (pos != dir.size()) { error = "Invalid ZIP: directory size mismatch"; return false; }
-    if (!found) { error = "ZIP contains no .gb or .gbc ROM"; return false; }
+    if (!found) { error = "ZIP contains no .gb, .gbc or .gbx ROM"; return false; }
     if (selected.flags & 1) { error = "Encrypted ZIP entries are not supported"; return false; }
     if (selected.method != 0 && selected.method != 8) {
         error = "ZIP compression method unsupported (only Store/Deflate)"; return false;

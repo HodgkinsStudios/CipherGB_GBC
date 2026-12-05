@@ -105,6 +105,11 @@ int main(){
     require(color&&ciphergbc_load_rom(color,loaded.bytes.data(),loaded.bytes.size())==0,"deflated GBC loads in GBC core");
     ciphergbc_destroy(color);
 
+    const auto metadata=root/"metadata.zip";
+    auto gbx=gb;gbx.resize(gb.size()+64);gbx[gb.size()+63]='!';
+    write_file(metadata,zip({{"folder/cart.GBX",gbx,8,0,false}}));
+    require(cipher::read_rom_file(metadata.string(),loaded,error)&&loaded.bytes==gbx,"GBX ZIP bytes preserved");
+
     const auto corrupt=root/"badcrc.zip";
     write_file(corrupt,zip({{"bad.gb",gb,8,0,true}}));
     const Bytes previous=loaded.bytes;

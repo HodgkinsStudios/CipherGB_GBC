@@ -19,6 +19,8 @@ CIPHER_API void ciphergbc_reset(CipherCore*);
    colors, not CPU timing or CGB-native cartridge palettes. Returns 0 on success.
    The selected palette survives reset and is applied after a supplied BIOS exits. */
 CIPHER_API int ciphergbc_select_dmg_palette(CipherCore*, unsigned palette_index);
+/* MBC7 host sensor values; neutral is 0x81D0 on each axis. */
+CIPHER_API void ciphergbc_set_tilt(CipherCore*,uint16_t x,uint16_t y);
 CIPHER_API void ciphergbc_set_buttons(CipherCore*, uint8_t pressed_mask);
 CIPHER_API void ciphergbc_run_frame(CipherCore*);
 CIPHER_API const uint32_t* ciphergbc_framebuffer(const CipherCore*); /* RGBA 0xAARRGGBB */

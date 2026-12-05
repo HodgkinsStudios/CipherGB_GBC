@@ -34,6 +34,8 @@ std::string choose_rom_file() {
                 filter_name(filter,"Game Boy / Game Boy Color ROMs and ZIP archives");
                 filter_pattern(filter,"*.gb");
                 filter_pattern(filter,"*.gbc");
+                filter_pattern(filter,"*.gbx");
+                filter_pattern(filter,"*.GBX");
                 filter_pattern(filter,"*.GBC");
                 filter_pattern(filter,"*.GB");
                 filter_pattern(filter,"*.zip");

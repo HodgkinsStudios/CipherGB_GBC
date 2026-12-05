@@ -31,7 +31,7 @@ void mbc1_wiring(){
  CHECK(ciphergb_debug_read(c,0x0000)==0);
  ciphergb_debug_write(c,0x6000,1);
  CHECK(ciphergb_debug_read(c,0x0000)==32);
- CHECK(ciphergb_debug_read(c,0x4000)==2);
+ CHECK(ciphergb_debug_read(c,0x4000)==34);
  ciphergb_debug_write(c,0x0000,0x0a);
  ciphergb_debug_write(c,0xa020,0x7c); // bank 1
  ciphergb_debug_write(c,0x4000,0);
@@ -105,7 +105,12 @@ void dmgbus_and_echo(){
  ciphergb_debug_write(c,0xfdfe,0x38);
  CHECK(ciphergb_debug_read(c,0xddfe)==0x38);
  ciphergb_debug_write(c,0xfea0,0x91);
- CHECK(ciphergb_debug_read(c,0xfea0)==0xff);
+ // DMG unusable OAM space reads zero outside OAM ownership; writes ignored.
+ ciphergb_debug_write(c,0xff40,0);
+ for(uint16_t a:{uint16_t(0xfea0),uint16_t(0xfec7),uint16_t(0xfeff)}){
+  ciphergb_debug_write(c,a,0x91);
+  CHECK(ciphergb_debug_read(c,a)==0);
+ }
  ciphergb_debug_write(c,0xff4f,0x1);
  CHECK(ciphergb_debug_read(c,0xff4f)==0xff); // no GBC VRAM banking
  ciphergb_destroy(c);
@@ -148,7 +153,7 @@ void consecutive_ei_and_reti(){
  CHECK(ciphergb_debug_cpu(c,&r)==0 && r.pc==0x106 && r.ime==1);
  ciphergb_destroy(c);
 }
-void dma_hram_ie_block(){
+void dma_hram_ie_access(){
  auto rom=cartridge();
  cpu_program({0xc3,0x80,0xff},rom); // jump to HRAM procedure
  auto*c=load(rom);
@@ -157,20 +162,28 @@ void dma_hram_ie_block(){
   0xea,0xff,0xff,     // LD ($FFFF),A
   0x3e,0xc0,          // LD A,$C0
   0xe0,0x46,          // LDH ($46),A (start OAM DMA)
-  0xfa,0xff,0xff,     // LD A,($FFFF) (blocked during OAM DMA)
-  0xe0,0x90,          // LDH ($90),A (HRAM remains accessible)
+  0xfa,0xff,0xff,     // LD A,($FFFF) (internal IE during OAM DMA)
+  0xe0,0xb0,          // LDH ($B0),A (HRAM remains accessible)
+  0x3e,0x0a,          // LD A,$0A
+  0xea,0xff,0xff,     // LD ($FFFF),A during DMA
   0x76};             // HALT
  for(size_t i=0;i<sizeof(routine);++i)ciphergb_debug_write(c,uint16_t(0xff80+i),routine[i]);
  ciphergb_debug_write(c,0xc000,0x9a);
  ciphergb_run_cycles(c,160);
- CHECK(ciphergb_debug_read(c,0xffff)==0x1f);
- CHECK(ciphergb_debug_read(c,0xff90)==0xff);
+ CHECK(ciphergb_debug_read(c,0xffff)==0x0a);
+ CHECK(ciphergb_debug_read(c,0xffb0)==0x1f);
  CHECK(ciphergb_debug_read(c,0xfe00)==0x9a);
+ CHECK(ciphergb_debug_read(c,0xfea0)==0xff); // DMA still owns OAM
+ CHECK(ciphergb_debug_read(c,0xfeff)==0xff);
+ ciphergb_run_cycles(c,700);
+ ciphergb_debug_write(c,0xff40,0);
+ CHECK(ciphergb_debug_read(c,0xfea0)==0x00); // ownership released
+ CHECK(ciphergb_debug_read(c,0xfeff)==0x00);
  ciphergb_destroy(c);
 }
 }
 int main(){
  mbc1_wiring();mbc2_address_gate();physical_bank_aliases();dmgbus_and_echo();
- cpu_halt_bug_and_stack();consecutive_ei_and_reti();dma_hram_ie_block();
+ cpu_halt_bug_and_stack();consecutive_ei_and_reti();dma_hram_ie_access();
  std::puts("CP08 CPU, DMG bus/DMA, MBC1/2/3/5 aliases PASS");
 }

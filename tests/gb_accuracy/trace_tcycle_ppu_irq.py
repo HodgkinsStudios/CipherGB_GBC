@@ -2,7 +2,7 @@
 """Opt-in per-T-clock DMG STAT/IF tracer (diagnostic shared library only).
 
 Build with -DCIPHER_BUILD_DMG_TICK_TRACE=ON and point --core at
-built/libCipherGB_TCycleTrace.so.0.1.0, NOT the production GB/GBC core.
+built/libCipherGB_TCycleTrace.so, NOT the production GB/GBC core.
 The instrumented core observes post-dot hardware state without changing it.
 ROMs must be user supplied externally; hash checking is strongly encouraged.
 """
@@ -52,7 +52,7 @@ def run(core:Path, rom:bytes, output:Path, start:int, end:int, max_tcycles:int)-
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--core',type=Path,required=True)
-    p.add_argument('--archive-dir',type=Path,default=Path('/mnt/data'))
+    p.add_argument('--archive-dir',type=Path,default=Path('.'))
     p.add_argument('--archive',default='game-boy-test-roms-v7.0.zip')
     p.add_argument('--rom',required=True)
     p.add_argument('--expected-sha256',required=True)

@@ -12,8 +12,8 @@ baseline=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(baseline)
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('--core',type=Path,default=Path(__file__).resolve().parents[2]/'built/libCipherGB_Core.so.0.1.0')
-    p.add_argument('--archive-dir', type=Path, default=Path(os.environ.get('CIPHER_GB_ROM_DIRECTORY','/mnt/data')))
+    p.add_argument('--core',type=Path,default=Path(__file__).resolve().parents[2]/'built/libCipherGB_Core.so')
+    p.add_argument('--archive-dir', type=Path, default=Path(os.environ.get('CIPHER_GB_ROM_DIRECTORY','.')))
     p.add_argument('--previous-baseline',type=Path,help='Original baseline CSV needed only with --failed-only')
     p.add_argument('--patterns', nargs='+', default=['gbmicrotest/*.gb'])
     p.add_argument('--output',type=Path)

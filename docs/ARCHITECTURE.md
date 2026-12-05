@@ -1,4 +1,4 @@
-# CipherGB_GBC — Architecture (v0.2)
+# CipherGB_GBC — Architecture (v0.3)
 
 **Target:** C++17, Linux/X11, two standalone shared-library cores with independent C ABIs.
 
@@ -20,6 +20,6 @@ The source tree builds `libCipherGB_Core.so` for the original monochrome Game Bo
 
 ## Testing / source packages
 
-`tests/` contains 68 headless and 70 frontend-enabled registered CTests. CMake uses a Release build by default in the helper scripts; `CIPHER_BUILD_DMG_TICK_TRACE` is an opt-in diagnostic target and OFF by default. The Code::Blocks workspace uses the same maintained source boundaries. External ROM/BIOS files and local generated outputs are not included in source exports.
+`tests/` contains 82 headless and 85 frontend-enabled registered CTests. CMake uses a Release build by default in the helper scripts; `CIPHER_BUILD_DMG_TICK_TRACE` is an opt-in diagnostic target and OFF by default. The Code::Blocks workspace uses the same maintained source boundaries. External ROM/BIOS files and local generated outputs are not included in source exports.
 
 This architecture documents **implemented code**, not independent proof of cycle-level hardware correctness. For model-specific evidence, see [System audit](SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md).

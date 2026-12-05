@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 #include <string>
+#include "../gbc/ExtraMappers.hpp"
 namespace cipher {
 #ifdef CIPHER_ENABLE_CGB
 constexpr bool kColorBuild = true;
@@ -22,6 +23,7 @@ public:
 #ifdef CIPHER_ENABLE_CGB
  // UI-selected CGB compatibility palettes for non-CGB cartridge images only.
  int select_dmg_palette(unsigned index);
+ void set_tilt(uint16_t x,uint16_t y){mbc7_.host_x=x;mbc7_.host_y=y;}
 #endif
  void set_buttons(uint8_t mask);
  void run_frame();
@@ -45,7 +47,11 @@ public:
  // Link-port signals: the host owns the cable and drives the external clock.
  // Both original GB and GBC libraries expose identical, independent signals.
  int rumble_active() const { return rumble_active_?1:0; }
- int infrared_led() const { return color_mode_ ? int(infrared_&1) : 0; }
+ int infrared_led() const {
+  if(mbc_==0x81)return int(infrared_&1);
+  if(mbc_==0xfe)return int(huc3_.led);
+  return color_mode_ ? int(infrared_&1) : 0;
+ }
  void infrared_set_input(int light) { infrared_input_light_=light!=0; }
  int serial_data_out() const;
  void serial_set_input(int high) { serial_input_high_=(high!=0); }
@@ -55,6 +61,10 @@ public:
  static uint32_t audio_rate() { return kAudioRate; }
 private:
  std::vector<uint8_t> rom_,sram_;
+#ifdef CIPHER_ENABLE_CGB
+ Mbc7Device mbc7_;
+#endif
+ HuC3Device huc3_;
  std::array<uint8_t,256> boot_rom_{};
  std::array<uint8_t,0x700> cgb_boot_extra_{};
  bool boot_installed_=false,boot_mapped_=false;
@@ -137,6 +147,8 @@ private:
  std::array<uint8_t,0x80> io_{};
  std::array<uint8_t,0x7f> hram_{};
  uint8_t ie_=0,mbc_=0,rom_bank_lo_=1,rom_bank_hi_=0,ram_bank_=0;
+ uint8_t nt_base_=0,nt_bank_mask_=31;bool nt_swap_=false;
+ uint8_t sachen_mux_=0; mutable uint8_t sachen_boot_reads_=49;
  bool ram_enabled_=false,mbc1_mode_=false,mbc1_multicart_=false,rumble_active_=false;
  uint32_t rom_banks_=0,rom_bank_mask_=0;
  bool rom_banks_power_two_=false;
@@ -146,6 +158,9 @@ private:
  int oam_dma_offset_=0, oam_dma_phase_=0, oam_dma_start_delay_=0;
 #ifndef CIPHER_ENABLE_CGB
  bool dmg_oam_dma_end_hold_=false;
+ bool dmg_oam_dma_source_read_=false;
+ bool dmg_oam_dma_cpu_write_pending_=false;
+ uint8_t dmg_oam_dma_cpu_write_data_=0;
 #endif
  int serial_countdown_=-1;
 #ifndef CIPHER_ENABLE_CGB

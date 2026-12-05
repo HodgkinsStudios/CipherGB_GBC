@@ -49,6 +49,8 @@ int main(){
  require(peek(gbc,0xff55)==0xff,"general DMA completed after eight LCD dots");
  require(peek(gbc,0x8000)==50 && peek(gbc,0x800f)==65,"general DMA copied into selected VRAM bank");
  // HBlank VRAM DMA: 2 blocks, not all bytes at the initial FF55 write.
+ // Explicit LCD restart establishes the visible-line phase under test.
+ poke(gbc,0xff40,0);poke(gbc,0xff40,0x91);
  poke(gbc,0xff51,0xc0);poke(gbc,0xff52,0);poke(gbc,0xff53,0);poke(gbc,0xff54,0x20);
  poke(gbc,0xff55,0x81);
  require(peek(gbc,0xff55)==1 && peek(gbc,0x8020)==0,"HDMA waits for HBlank");

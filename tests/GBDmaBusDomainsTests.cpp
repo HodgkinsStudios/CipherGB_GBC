@@ -21,7 +21,39 @@ static CipherCore* fresh(uint8_t dma_page) {
  return p;
 }
 static CipherCpuRegisters regs(CipherCore* p){CipherCpuRegisters r{};CHECK(ciphergb_debug_cpu(p,&r)==0);return r;}
+// Execute entirely from HRAM, so the observed reads are data accesses
+// rather than instruction fetches from a contested external bus.
+static void external_dma_vram_access(){
+ std::array<uint8_t,32768> rom{};
+ rom[0x100]=0xc3;rom[0x101]=0x80;rom[0x102]=0xff;
+ auto* p=ciphergb_create();CHECK(p);
+ CHECK(ciphergb_load_rom(p,rom.data(),rom.size())==0);
+ ciphergb_debug_write(p,0xff40,0); // LCD off: no PPU VRAM restriction.
+ ciphergb_debug_write(p,0x8000,0x5a);
+ ciphergb_debug_write(p,0x8001,0x42);
+ for(unsigned i=0;i<160;++i)ciphergb_debug_write(p,uint16_t(0xc000+i),0x33);
+ ciphergb_debug_write(p,0xc001,0x66);
+ const uint8_t routine[]={
+  0x3e,0xc0,0xe0,0x46, // Start DMA from external WRAM.
+  0xfa,0x00,0x80,0xe0,0xd0, // Read independent VRAM.
+  0x3e,0xa5,0xea,0x01,0x80, // Write independent VRAM.
+  0xfa,0x00,0xc0,0xe0,0xd1, // Contested WRAM read (transferred bus byte).
+  0xfa,0x00,0xfe,0xe0,0xd2, // OAM remains inaccessible.
+  0x3e,0x77,0xea,0x01,0xc0,0xea,0x01,0xfe, // Blocked writes.
+  0x76};
+ for(unsigned i=0;i<sizeof routine;++i)ciphergb_debug_write(p,uint16_t(0xff80+i),routine[i]);
+ ciphergb_run_cycles(p,240);
+ CHECK(ciphergb_debug_read(p,0xffd0)==0x5a);
+ CHECK(ciphergb_debug_read(p,0x8001)==0xa5);
+ CHECK(ciphergb_debug_read(p,0xffd1)==0x33);
+ CHECK(ciphergb_debug_read(p,0xffd2)==0xff);
+ CHECK(ciphergb_debug_read(p,0xc001)==0x66);
+ CHECK(ciphergb_debug_read(p,0xfe01)==0x66);
+ CHECK(ciphergb_invalid_opcodes(p)==0);
+ ciphergb_destroy(p);
+}
 int main(){
+ external_dma_vram_access();
  // On the original GB, VRAM-sourced DMA occupies the video bus and OAM,
  // while CPU fetches on the separate ROM/WRAM bus continue to work.
  auto* p=fresh(0x80);

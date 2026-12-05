@@ -125,7 +125,7 @@ def test_synthetic():
 
 def run(args):
  base.CORE=args.core.resolve();base.setup_worker();l=base.LIB
- original=list(csv.DictReader((HERE/'GB_MICROTEST_CP018_GRADED.csv').open(newline='')))
+ original=list(csv.DictReader(args.baseline.open(newline='')))
  assert len(original)==512 and Counter(r['source_audited_grade'] for r in original)=={'PASS':468,'FAIL':19,'NOT_GRADED':25}
  lookup={r['rom'].split('/')[-1]:r for r in original}
  with zipfile.ZipFile(args.archive_dir/'game-boy-test-roms-v7.0.zip') as z:
@@ -178,11 +178,14 @@ def run(args):
 if __name__=='__main__':
  p=argparse.ArgumentParser()
  p.add_argument('--self-test',action='store_true')
+ p.add_argument('--baseline',type=Path,help='External historical CP018 graded CSV (required only for historical replay; not bundled)')
  p.add_argument('--expected-summary',choices=('cp019','cp020'),default='cp019',
                 help='Select the CP019 baseline or post-CP020 hardware-fix acceptance totals')
- p.add_argument('--core',type=Path,default=HERE.parents[1]/'built/libCipherGB_Core.so.0.1.0')
- p.add_argument('--archive-dir',type=Path,default=Path('/mnt/data'))
+ p.add_argument('--core',type=Path,default=HERE.parents[1]/'built/libCipherGB_Core.so')
+ p.add_argument('--archive-dir',type=Path,default=Path('.'))
  p.add_argument('--output',type=Path,default=Path('/tmp/GB_MICROTEST_CP019_GRADED.csv'))
  p.add_argument('--diagnostics',type=Path,default=Path('/tmp/GB_CP019_ADDITIONAL_DIAGNOSTICS.csv'))
  args=p.parse_args();test_synthetic()
- if not args.self_test:run(args)
+ if not args.self_test:
+  if args.baseline is None:p.error('--baseline is required for historical replay; use --self-test to check the oracle')
+  run(args)

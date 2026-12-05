@@ -21,6 +21,7 @@ int main(){
  check(get(c,0xff02)==0xff,"fast clock selectable and visible in SC.1");
  ciphergbc_run_cycles(c,80);
  check((get(c,0xff02)&0x80)!=0,"fast serial still in progress after five bits");
+ check(get(c,0xff01)==0xbf,"SB exposes the five shifted bits during transfer");
  ciphergbc_run_cycles(c,64);
  check((get(c,0xff02)&0x80)==0 && get(c,0xff01)==0xff,"fast serial completes and receives open-bus bits");
  check((get(c,0xff0f)&8)!=0,"fast serial requests interrupt");
@@ -28,6 +29,13 @@ int main(){
  set(c,0xff01,0xa5);set(c,0xff02,0x81);
  ciphergbc_run_cycles(c,144);
  check((get(c,0xff02)&0x80)!=0,"normal serial does not finish at fast-clock time");
+ // The CGB link port exposes the live shift register on external edges too.
+ check(ciphergbc_load_rom(c,r.data(),r.size())==0,"reset for external serial");
+ set(c,0xff01,0xa0);set(c,0xff02,0x80);
+ check(ciphergbc_serial_external_edge(c,1)==1 && get(c,0xff01)==0x41,"external bit shifts live SB");
+ set(c,0xff01,0x80);
+ check(ciphergbc_serial_data_out(c)==1,"write to active SB updates output");
+ check(ciphergbc_serial_external_edge(c,0)==1 && get(c,0xff01)==0,"active SB write affects next bit");
  // CGB OAM DMA follows CPU clocks, not PPU clocks when double-speed is on.
  check(ciphergbc_load_rom(c,r.data(),r.size())==0,"load before speed tests");
  for(unsigned i=0;i<160;i++)set(c,uint16_t(0xc000+i),uint8_t(i+3));
@@ -36,10 +44,20 @@ int main(){
  check(get(c,0xfe00)==3 && get(c,0xfe9f)!=162,"normal speed OAM DMA partially transferred");
  ciphergbc_run_cycles(c,360);
  check(get(c,0xfe9f)==162,"normal speed OAM DMA completed");
+ // The CGB source decoder rejects all E0-FF pages, not CPU echo/IO reads.
+ set(c,0xff40,0);
+ for(unsigned page=0xe0;page<=0xff;page++){
+  // Keep the CPU on a valid ROM loop and seed a non-FF OAM image.
+  set(c,0xfe00,0x55);set(c,0xfe9f,0x77);
+  set(c,0xff46,uint8_t(page));ciphergbc_run_cycles(c,680);
+  for(unsigned i=0;i<160;i++)check(get(c,uint16_t(0xfe00+i))==0xff,"invalid DMA source reads high");
+ }
  // Switch to double speed using KEY1/STOP in an isolated ROM.
  r[0x100]=0x3e;r[0x101]=0x01;r[0x102]=0xe0;r[0x103]=0x4d;
  r[0x104]=0x10;r[0x105]=0x00;r[0x106]=0x18;r[0x107]=0xfe;
  check(ciphergbc_load_rom(c,r.data(),r.size())==0,"speed ROM load");
+ // Establish line zero independently of the BIOS handoff phase.
+ set(c,0xff40,0);set(c,0xff40,0x91);
  ciphergbc_run_cycles(c,48);
  check((get(c,0xff4d)&0x80)!=0,"double speed enabled");
  for(unsigned i=0;i<160;i++)set(c,uint16_t(0xc000+i),uint8_t(i+11));

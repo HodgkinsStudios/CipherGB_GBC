@@ -14,6 +14,91 @@ namespace {
 uint32_t ram_size(uint8_t c) {switch(c){case 1:return 2048;case 2:return 8192;case 3:return 32768;case 4:return 131072;case 5:return 65536;default:return 0;}}
 uint32_t rom_size(uint8_t c){if(c<=8)return 32768u<<c; if(c==0x52)return 72u*16384; if(c==0x53)return 80u*16384;if(c==0x54)return 96u*16384;return 0;}
 uint8_t detect_mbc(uint8_t c){if(c==0||c==8||c==9)return 0;if(c>=1&&c<=3)return 1;if(c==5||c==6)return 2;if(c>=0x0f&&c<=0x13)return 3;if(c>=0x19&&c<=0x1e)return 5;return 0xff;}
+// GBX 1.0 cartridge metadata (https://hhug.me/gbx/1.0).
+// Only controllers/feature combinations implemented by both cores are accepted.
+struct GbxMetadata { uint8_t cart=0, rom_code=0, ram_code=0; uint32_t ram=0; bool multi=false; };
+uint32_t be32(const uint8_t* p){return (uint32_t(p[0])<<24)|(uint32_t(p[1])<<16)|(uint32_t(p[2])<<8)|p[3];}
+int parse_gbx(const uint8_t* p,size_t n,GbxMetadata& g){
+ if(n<4||!std::equal(p+n-4,p+n,"GBX!"))return 0;
+ // A bank-aligned raw image may legitimately end in those four bytes.
+ if(n%0x4000==0)return 0;
+ if(n<0x8000+64||be32(p+n-16)!=64||be32(p+n-12)!=1||be32(p+n-8)!=0)return -2;
+ const uint8_t* f=p+n-64; const uint32_t rom=be32(f+8),ram=be32(f+12);
+ if(rom!=n-64||rom<0x8000||rom%0x4000||rom>0x800000||f[4]>1||f[5]>1||f[6]>1||f[7])return -2;
+ if(std::any_of(f+16,f+48,[](uint8_t v){return v!=0;}))return -5;
+ bool rom_ok=false;for(unsigned i=0;i<=8;++i)if(rom_size(uint8_t(i))==rom){g.rom_code=uint8_t(i);rom_ok=true;break;}
+ if(!rom_ok)for(unsigned i=0x52;i<=0x54;++i)if(rom_size(uint8_t(i))==rom){g.rom_code=uint8_t(i);rom_ok=true;break;}
+ if(!rom_ok)return -2;
+ const bool bat=f[4],rumble=f[5],timer=f[6];
+ auto tag=[&](const char* id){return std::equal(f,f+4,id);};
+ auto standard_ram=[&](){if(!ram)return true;for(unsigned i=1;i<=5;++i)if(ram_size(uint8_t(i))==ram){g.ram_code=uint8_t(i);return true;}return false;};
+ if(tag("ROM\0")){
+  if(rom!=0x8000||ram>8192||!standard_ram()||rumble||timer||(bat&&!ram))return -5;
+  g.cart=ram?(bat?9:8):0;
+ }else if(tag("MBC1")||tag("MB1M")){
+  g.multi=tag("MB1M");if(rom>0x200000||(g.multi&&rom!=0x100000)||ram>32768||!standard_ram()||rumble||timer||(bat&&!ram))return -5;
+  g.cart=ram?(bat?3:2):1;
+ }else if(tag("MBC2")){
+  if(rom>0x40000||ram!=512||rumble||timer)return -5;
+  g.cart=bat?6:5;
+ }else if(tag("MBC3")){
+  if(rom>0x200000||ram>32768||!standard_ram()||rumble||(timer&&!bat)||(bat&&!ram&&!timer))return -5;
+  g.cart=timer?(ram?0x10:0x0f):(ram?(bat?0x13:0x12):0x11);
+ }else if(tag("MBC5")){
+  if(ram>(rumble?65536u:131072u)||!standard_ram()||timer||(bat&&!ram))return -5;
+  g.cart=uint8_t((rumble?0x1c:0x19)+(ram?(bat?2:1):0));
+ }else return -5;
+ g.ram=ram;return 1;
+}
+// Wisdom Tree: full 32 KiB address-latched ROM mapping. Published
+// detection convention uses an in-ROM manufacturer marker (space or NUL).
+constexpr uint8_t kWisdomTree=0x80, kHuC1=0x81, kSachen1=0x82, kNtOld1=0x83;
+// NT old type 1 swaps bank-select lines B1/B2 and B3/B4.
+uint8_t nt_old1_bank(uint8_t v){return uint8_t((v&0xe1)|((v&2)<<1)|((v&4)>>1)|((v&8)<<1)|((v&16)>>1));}
+// Documented raw single-cart identification, not a patch to game code.
+// hhugboy CartDetection.cpp distinguishes an older patched dump at $8001.
+// Limit this metadata fallback to the observed 256 KiB, no-RAM cartridge.
+bool nt_old1(const uint8_t* p,size_t n){
+ static constexpr uint8_t title[]={'R','O','C','K','M','A','N',' ','9','9',0,0,0,0,0,0};
+ if(n!=0x40000||!std::equal(std::begin(title),std::end(title),p+0x134)||p[0x147]!=1||p[0x148]!=3||p[0x149]!=0||p[0x8001]==0xb7||(p[0x144]=='M'&&p[0x145]=='K'))return false;
+ uint8_t check=0;for(unsigned a=0x134;a<0x14d;++a)check=uint8_t(check-p[a]-1);
+ return check==p[0x14d];
+}
+// Some unlicensed MBC1 cartridges place a bank-selection routine inside
+// the header. In this documented layout $147-$149 is LD ($2000),A, not
+// a cartridge type, ROM size and RAM size. Never modify those ROM bytes.
+bool mbc1_code_header(const uint8_t* p,size_t n){
+ static constexpr uint8_t marker[]={'S','O','N','I','C','5'};
+ if(n!=0x40000||!std::equal(std::begin(marker),std::end(marker),p+0x134))return false;
+ if(p[0x147]!=0xea||p[0x148]!=0||p[0x149]!=0x20||p[0x14a]!=0xd1||p[0x14b]!=0xf1||p[0x14c]!=0xc9)return false;
+ unsigned logo=0;for(unsigned a=0x104;a<0x134;++a)logo+=p[a];
+ uint8_t check=0;for(unsigned a=0x134;a<0x14d;++a)check=uint8_t(check-p[a]-1);
+ return logo==5446&&check==p[0x14d];
+}
+// Sachen MMC1 swaps A0/A6 and A1/A4 in the header page.
+uint16_t sachen_address(uint16_t a){
+ if((a&0xff00)!=0x0100)return a;
+ return uint16_t((a&~0x53u)|((a&1)<<6)|((a&2)<<3)|((a&0x10)>>3)|((a&0x40)>>6));
+}
+// Identify the scrambled Nintendo header plus the alternate Sachen logo.
+// Require a valid decoded header checksum to avoid ordinary ROM false positives.
+bool sachen1(const uint8_t* p,size_t n){
+ if(n<0x8000||n>0x400000||n%0x4000)return false;
+ unsigned raw=0,normal=0,alternate=0;
+ for(unsigned a=0x104;a<0x134;++a){raw+=p[a];normal+=p[sachen_address(a)];alternate+=p[sachen_address(a+0x80)];}
+ if(raw==5446||normal!=5446||(alternate!=5542&&alternate!=7484))return false;
+ uint8_t check=0;for(unsigned a=0x134;a<0x14d;++a)check=uint8_t(check-p[sachen_address(a)]-1);
+ return check==p[sachen_address(0x14d)];
+}
+bool wisdom_tree(const uint8_t* p,size_t n){
+ if(n<0x8000 || n%0x8000 || n>0x800000)return false;
+ if(p[0x147]==0xc0 && p[0x14a]==0xd1)return true;
+ if(n<=0x8000 || p[0x147]!=0 || p[0x148]!=0)return false;
+ const uint8_t marker[]={'W','I','S','D','O','M',' ','T','R','E','E'};
+ const uint8_t zero_marker[]={'W','I','S','D','O','M',0,'T','R','E','E'};
+ return std::search(p,p+n,marker,marker+sizeof(marker))!=p+n ||
+        std::search(p,p+n,zero_marker,zero_marker+sizeof(zero_marker))!=p+n;
+}
 }
 Machine::Machine(){reset();}
 int Machine::configure_boot_rom(const uint8_t* p,size_t n){
@@ -34,28 +119,50 @@ int Machine::configure_boot_rom(const uint8_t* p,size_t n){
 }
 int Machine::load(const uint8_t* p,size_t n){
  if(!p)return -1;
+ GbxMetadata gbx;const int gbx_status=parse_gbx(p,n,gbx);if(gbx_status<0)return gbx_status;
+ const bool explicit_cart=gbx_status==1;if(explicit_cart)n-=64;
  if(n<0x8000||n>64u*1024u*1024u||n%0x4000)return -2;
- uint8_t cflag=p[0x143];
+ const bool sam=!explicit_cart&&sachen1(p,n);
+ const bool code_header=!explicit_cart&&!sam&&mbc1_code_header(p,n);
+ auto header=[&](uint16_t a){return p[sam?sachen_address(a):a];};
+ uint8_t cflag=code_header?0:header(0x143);
  if(cflag==0xc0 && !kColorBuild)return -3;
- uint8_t mbc=detect_mbc(p[0x147]);if(mbc==0xff)return -5;
- uint32_t size=rom_size(p[0x148]);if(size&&n<size)return -2;
+ uint8_t mbc=detect_mbc(explicit_cart?gbx.cart:p[0x147]);
+ if(explicit_cart){}
+ else if(sam)mbc=kSachen1;
+ else if(code_header)mbc=1;
+ else if(wisdom_tree(p,n))mbc=kWisdomTree;
+ else if(nt_old1(p,n))mbc=kNtOld1;
+ // FF is also abused by unlicensed dumps: require a plausible ROM/RAM header.
+ else if(p[0x147]==0xff && rom_size(p[0x148]) && rom_size(p[0x148])<=n && p[0x149]<=3)mbc=kHuC1;
+#ifdef CIPHER_ENABLE_CGB
+ if(!explicit_cart&&!sam&&p[0x147]==0x22)mbc=7;
+#endif
+ if(!explicit_cart&&!sam&&p[0x147]==0xfe)mbc=0xfe;
+ if(mbc==0xff)return -5;
+ uint32_t size=rom_size(header(0x148));if(!explicit_cart&&!sam&&!code_header&&size&&n<size)return -2;
  // Cartridge hardware determines whether a RAM chip exists. Header $0149 alone
  // must not create SRAM on ROM-only or RTC-only cartridge variants.
- const uint8_t cart=p[0x147];
+ const uint8_t cart=explicit_cart?gbx.cart:(code_header?1:header(0x147));
  const bool has_external_ram=(cart==0x02||cart==0x03||cart==0x08||cart==0x09||
-   cart==0x10||cart==0x12||cart==0x13||cart==0x1a||cart==0x1b||cart==0x1d||cart==0x1e);
- uint32_t ram=mbc==2?512:(has_external_ram?ram_size(p[0x149]):0);
+   cart==0x10||cart==0x12||cart==0x13||cart==0x1a||cart==0x1b||cart==0x1d||cart==0x1e
+   ||mbc==kHuC1||mbc==0xfe
+ );
+ uint32_t ram=explicit_cart?gbx.ram:(mbc==2?512:(has_external_ram&&!sam?ram_size(header(0x149)):0));
+#ifdef CIPHER_ENABLE_CGB
+ if(mbc==7)ram=256;
+#endif
  std::vector<uint8_t> nextrom,nextram;
  try {nextrom.assign(p,p+n);nextram.resize(ram,0);}catch(...){return -4;}
- CipherRomInfo info{};unsigned count=(cflag==0x80||cflag==0xc0)?11:16;
- for(unsigned i=0;i<count;i++){unsigned char c=p[0x134+i];if(!c)break;info.title[i]=c>=32&&c<=126?char(c):'_';}
- info.cartridge_type=p[0x147];info.rom_size_code=p[0x148];info.ram_size_code=p[0x149];info.rom_bytes=uint32_t(n);info.ram_bytes=ram;
+ CipherRomInfo info{};unsigned count=code_header?6:((cflag==0x80||cflag==0xc0)?11:16);
+ for(unsigned i=0;i<count;i++){unsigned char c=header(0x134+i);if(!c)break;info.title[i]=c>=32&&c<=126?char(c):'_';}
+ info.cartridge_type=cart;info.rom_size_code=explicit_cart?gbx.rom_code:(code_header?3:header(0x148));info.ram_size_code=explicit_cart?gbx.ram_code:(code_header?0:header(0x149));info.rom_bytes=uint32_t(n);info.ram_bytes=ram;
  // MBC1M (four-in-one) cartridges contain four repeated 48-byte logo
  // blocks at the start of their 256 KiB sub-cartridges. They wire the
  // lower ROM bank register as four bits, rather than standard MBC1's five.
  // Compare header data, rather than bundling copyrighted logo bytes.
- bool multicart=false;
- if(mbc==1 && n==64u*0x4000u){
+ bool multicart=explicit_cart&&gbx.multi;
+ if(!explicit_cart&&mbc==1 && n==64u*0x4000u){
   unsigned nonzero=0;
   for(size_t i=0;i<48;i++)if(p[0x104+i])++nonzero;
   multicart=nonzero>=10;
@@ -64,6 +171,11 @@ int Machine::load(const uint8_t* p,size_t n){
   }
  }
  rom_.swap(nextrom);sram_.swap(nextram);info_=info;mbc_=mbc;
+#ifdef CIPHER_ENABLE_CGB
+ if(mbc_==7)std::fill(sram_.begin(),sram_.end(),0xff);
+
+#endif
+ huc3_=HuC3Device{};
  mbc1_multicart_=multicart;rom_banks_=uint32_t(n/0x4000);
  rom_banks_power_two_=(rom_banks_ && !(rom_banks_&(rom_banks_-1)));
  rom_bank_mask_=rom_banks_-1;
@@ -95,10 +207,19 @@ void Machine::reset(){
  screen_.fill(0xff000000u);
  frames_=0;cycles_=0;ppu_cycles_=0;invalid_opcodes_=0;buttons_=0;prev_joyp_=15;serial_.clear();
  ie_=0;rom_bank_lo_=1;rom_bank_hi_=0;ram_bank_=0;
- ram_enabled_=false;mbc1_mode_=false;rumble_active_=false;div_counter_=0xabcc;tima_reload_=-1;tima_just_reloaded_=false;
+ ram_enabled_=false;mbc1_mode_=false;sachen_mux_=0;sachen_boot_reads_=boot_installed_?0:49;
+ nt_base_=0;nt_bank_mask_=31;nt_swap_=false;
+ if(mbc_==kWisdomTree)rom_bank_lo_=0;
+ if(mbc_==kHuC1)ram_enabled_=true;
+#ifdef CIPHER_ENABLE_CGB
+ mbc7_.reset();
+#endif
+ huc3_.reset();
+ rumble_active_=false;div_counter_=0xabcc;tima_reload_=-1;tima_just_reloaded_=false;
  dma_access_=false;oam_dma_active_=false;oam_dma_src_=0;oam_dma_pending_src_=0;oam_dma_offset_=0;oam_dma_phase_=0;oam_dma_start_delay_=0;
 #ifndef CIPHER_ENABLE_CGB
- dmg_oam_dma_end_hold_=false;
+ dmg_oam_dma_end_hold_=false;dmg_oam_dma_source_read_=false;
+ dmg_oam_dma_cpu_write_pending_=false;dmg_oam_dma_cpu_write_data_=0;
 #endif
  serial_countdown_=-1;serial_bits_=0;serial_shift_=0;serial_transmitted_=0;serial_input_high_=true;serial_output_high_=true;
 #ifndef CIPHER_ENABLE_CGB
@@ -119,7 +240,28 @@ void Machine::reset(){
  ppu_invalidate_cgb_fetch();cgb_fifo_head_=cgb_fifo_count_=0;cgb_fetch_stage_=cgb_fetch_phase_=0;cgb_fifo_window_=false;cgb_obj_fifo_.fill({});cgb_obj_fetch_ticks_=0;cgb_obj_fetch_target_=-1;stat_line_=false;lcd_prev_=true;
  cpu_=CpuState{};
  if(kColorBuild) {cpu_.a=0x11;cpu_.f=0x80;cpu_.b=0;cpu_.c=0;cpu_.d=0xff;cpu_.e=0x56;cpu_.h=0;cpu_.l=0x0d;}
+ if(kColorBuild && loaded_ && !color_mode_ && !boot_installed_){
+  // CGB boot ROM finishes in a different register state in DMG mode.
+  auto header=[&](uint16_t a){return rom_[mbc_==kSachen1?sachen_address(a):a];};
+  const bool nintendo=header(0x14b)==1 || (header(0x14b)==0x33 && header(0x144)==0x30 && header(0x145)==0x31);
+  uint8_t sum=0;if(nintendo)for(unsigned i=0x134;i<=0x143;++i)sum+=header(i);
+  cpu_.b=sum;cpu_.d=0;cpu_.e=8;cpu_.h=(sum==0x43||sum==0x58)?0x99:0;cpu_.l=(sum==0x43||sum==0x58)?0x1a:0x7c;
+ }
  boot_mapped_=boot_installed_;
+ // The Sachen MMC1 boot logo is presented from the alternate address page.
+ // Preserve the expanded tile bytes that a monochrome bootstrap leaves in VRAM.
+ // Generate them from cartridge data, never from a title-specific check table.
+ if(loaded_ && mbc_==kSachen1 && !boot_mapped_){
+  unsigned dst=0x10;
+  for(uint16_t a=0x184;a<0x1b4;++a){
+   const uint8_t glyph=rom_[sachen_address(a)];
+   for(unsigned shift:{4u,0u}){
+    const uint8_t nib=(glyph>>shift)&15;uint8_t expanded=0;
+    for(unsigned bit=0;bit<4;++bit)if(nib&(1u<<bit))expanded|=uint8_t(3u<<(2*bit));
+    vram_[dst++]=expanded;vram_[dst++]=0;vram_[dst++]=expanded;vram_[dst++]=0;
+   }
+  }
+ }
  io_[0]=0xcf;io_[0x0f]=0x01;io_[0x04]=uint8_t(div_counter_>>8);io_[0x40]=0x91;io_[0x41]=0x85;io_[0x46]=0xff;
  io_[0x4d]=0;io_[0x4f]=0;io_[0x55]=0xff;io_[0x68]=io_[0x6a]=0;io_[0x70]=1;
  io_[0x42]=0;io_[0x43]=0;io_[0x44]=0;io_[0x45]=0;io_[0x47]=0xfc;io_[0x48]=0xff;io_[0x49]=0xff;
@@ -128,6 +270,12 @@ void Machine::reset(){
  sound_[0x0e]=0xbf;sound_[0x10]=0xff;sound_[0x13]=0xbf;
  sound_[0x14]=0x77;sound_[0x15]=0xf3;sound_[0x16]=0x80;
  voices_[0].on=true;voices_[0].volume=15;
+#ifdef CIPHER_ENABLE_CGB
+ // Mainline CGB boot hands off in VBlank (LY=$90). Model its coarse
+ // LCD phase when bypassing BIOS; exact sub-line/divider phase remains
+ // unverified. A real BIOS must still execute from LCD-off power-on.
+ if(!boot_mapped_){ppu_line_=144;ppu_dot_=0;io_[0x44]=144;io_[0x41]=0x81;}
+#endif
  if(boot_mapped_){
   // Power-on register preset for executing a real user-supplied monochrome BIOS.
   // Without one, the conventional post-boot DMG register preset remains intact.
@@ -220,13 +368,21 @@ bool Machine::dma_blocks_cpu(uint16_t a) const {
  // cartridge/WRAM-source DMA contends with the CPU's external accesses.
  // This is bus-domain modelling, not a per-game exemption.
 #ifndef CIPHER_ENABLE_CGB
- if(a>=0xff00 && a<0xffff)return false;
- // The DMG has a separate video-RAM bus and external ROM/WRAM bus.
- // A VRAM-sourced OAM DMA arbitrates the video bus, leaving external
- // memory accessible. OAM itself remains owned by DMA in every case.
- if(oam_dma_src_>=0x80 && oam_dma_src_<0xa0 &&
-    (a<0x8000 || (a>=0xa000 && a<0xfe00)))return false;
+ // IE at FFFF is internally decoded as well (DMG08 stack-wrap fixtures).
+ if(a>=0xff00)return false;
+ // DMG video RAM and external ROM/WRAM are on distinct buses.
+ // Only the selected source bus is occupied. The other bus remains
+ // accessible subject to ordinary PPU restrictions. OAM stays owned
+ // by DMA; internal I/O, HRAM and IE retain their separate rules.
+ // DMG08 Gambatte oamdma_src{F0,FE,FF}00_busyread8000 cases.
+ const bool source_vram=oam_dma_src_>=0x80 && oam_dma_src_<0xa0;
+ const bool request_vram=a>=0x8000 && a<0xa000;
+ if(a<0xfe00 && source_vram!=request_vram)return false;
 #else
+ // The compatibility-mode CPU accesses internally decoded LCD/IO registers
+ // during OAM DMA. The native CGB arbitration path still needs its own
+ // bus/timing refinement (see CP018 diagnostics); keep it unchanged here.
+ if(!color_mode_ && a>=0xff00 && a<0xff80)return false;
  if(a>=0xff80 && a<0xffff)return false;
 #endif
  // CGB OAM DMA owns the source bus; the other internal bus may be accessed.
@@ -266,7 +422,41 @@ void Machine::dmg_oam_corruption(bool cpu_write){
 }
 #endif
 uint8_t Machine::read(uint16_t a)const{
- if(dma_blocks_cpu(a))return 0xff;
+#ifndef CIPHER_ENABLE_CGB
+ // CPU boot-ROM reads use the dedicated internal boot-ROM path, not
+ // the external cartridge bus selected by OAM DMA. Actual DMA source
+ // reads bypass this overlay. Writes retain ordinary DMA arbitration.
+ if(boot_mapped_&&a<0x100&&!dmg_oam_dma_source_read_)return boot_rom_[a];
+#endif
+ if(dma_blocks_cpu(a)){
+#ifndef CIPHER_ENABLE_CGB
+  // The CPU-side address decoder sees the DMA source address, not
+  // its WRAM-echo translation used by the DMA engine. In the FF page
+  // this selects internal I/O/HRAM. Keep other source contention on
+  // the previous model until the full transfer phase is validated.
+  // On DMG, the selected source bus presents the upcoming transfer byte
+  // on the last T-cycle before the OAM destination write. Contended CPU
+  // reads sample that bus, not the preceding OAM byte. Pages FE/FF retain
+  // their separately decoded behavior; earlier phases remain unchanged.
+  if(oam_dma_active_ && oam_dma_src_<0xfe &&
+     oam_dma_phase_==3 && a<0xfe00){
+   // Read the selected source at T3 with the same arbitration bypass
+   // and boot-overlay selection as the DMA engine.
+   auto* m=const_cast<Machine*>(this);
+   const bool old_access=m->dma_access_,old_source=m->dmg_oam_dma_source_read_;
+   m->dma_access_=true;m->dmg_oam_dma_source_read_=true;
+   const uint16_t from=uint16_t((uint16_t(oam_dma_src_)<<8)+oam_dma_offset_);
+   const uint8_t byte=read(from);
+   m->dmg_oam_dma_source_read_=old_source;m->dma_access_=old_access;
+   return byte;
+  }
+  if(oam_dma_active_ && oam_dma_src_==0xff && oam_dma_offset_ && a<0xfe00){
+   const uint16_t source=uint16_t(0xff00u+oam_dma_offset_-1);
+   return read(source); // Always internal FF00..FF9F, so no recursion.
+  }
+#endif
+  return 0xff;
+ }
 #ifndef CIPHER_ENABLE_CGB
  if(!dma_access_ && a>=0xfe00 && a<0xff00)
   const_cast<Machine*>(this)->dmg_oam_corruption(false);
@@ -288,23 +478,53 @@ uint8_t Machine::read(uint16_t a)const{
       (!kColorBuild && (io_[0x41]&3)>=2) || dmg_mode3_release_hold ||
       (!kColorBuild && ppu_dot_==455 && ppu_line_<144)))return 0xff;
  }
+#ifdef CIPHER_ENABLE_CGB
  if(boot_mapped_&&a<0x100)return boot_rom_[a];
+#endif
  if(kColorBuild && boot_mapped_ && a>=0x200 && a<0x900)return cgb_boot_extra_[a-0x200];
+ if(a<0x8000 && mbc_==kSachen1){
+  // During physical bootstrap, the cartridge initially holds A7 high.
+  // Approximate the 49 A15 edges using external ROM reads (as in MAME).
+  if(boot_mapped_ && !dma_access_ && sachen_boot_reads_<49)++sachen_boot_reads_;
+  const uint16_t offset=sachen_address(uint16_t(a|((boot_mapped_&&sachen_boot_reads_<49)?0x80:0)));
+  const uint8_t outer=rom_bank_hi_&sachen_mux_;
+  const uint8_t bank=(a&0x4000)?uint8_t(outer|(rom_bank_lo_&~sachen_mux_)):outer;
+  return rom_byte(bank,offset&0x3fff);
+ }
+ if(a<0x8000 && mbc_==kNtOld1){
+  const unsigned inner=nt_swap_?nt_old1_bank(rom_bank_lo_):rom_bank_lo_;
+  return rom_byte(nt_base_+((a&0x4000)?(inner&nt_bank_mask_):0),a&0x3fff);
+ }
+ if(a<0x8000 && mbc_==kWisdomTree)return rom_byte(uint32_t(rom_bank_lo_)*2+(a>>14),a&0x3fff);
  if(a<0x4000){uint32_t bank=mbc_==1&&mbc1_mode_?(uint32_t(rom_bank_hi_&3)<<(mbc1_multicart_?4:5)):0;return rom_byte(bank,a);}
  if(a<0x8000){uint32_t bank=1;
   if(mbc_==1){
    const unsigned low_bits=mbc1_multicart_?4u:5u;
    const unsigned low_mask=(1u<<low_bits)-1;
-   bank=(uint32_t(mbc1_mode_?0:rom_bank_hi_&3)<<low_bits)|(rom_bank_lo_&low_mask);
-   if(!(bank&low_mask))++bank;
+   // BANK2 drives the upper ROM address lines in both modes. Mode only
+   // gates BANK2 in the lower window. BANK1 zero decoding occurs before
+   // MBC1M disconnects bit 4 (a write of $10 can select sub-bank zero).
+   const unsigned low=rom_bank_lo_&31;
+   bank=(uint32_t(rom_bank_hi_&3)<<low_bits)|((low?low:1)&low_mask);
+
   }
+  if(mbc_==kHuC1)bank=rom_bank_lo_&63;
   if(mbc_==2)bank=rom_bank_lo_&15;
   if(mbc_==3)bank=rom_bank_lo_&127;
+#ifdef CIPHER_ENABLE_CGB
+  if(mbc_==7)bank=rom_bank_lo_&127;
+#endif
+  if(mbc_==0xfe)bank=rom_bank_lo_&127;
   if(mbc_==5)bank=(uint32_t(rom_bank_hi_&1)<<8)|rom_bank_lo_;
   return rom_byte(bank,a-0x4000);
  }
  if(a<0xa000)return color_mode_ && vram_bank_?cgb_vram_extra_[a-0x8000]:vram_[a-0x8000];
  if(a<0xc000){
+  if(mbc_==kHuC1 && !ram_enabled_)return uint8_t(0xc0|unsigned(infrared_input_light_));
+#ifdef CIPHER_ENABLE_CGB
+  if(mbc_==7)return ram_enabled_&&mbc7_.gate?mbc7_.read(a):0xff;
+#endif
+  if(mbc_==0xfe){if(huc3_.select==0||huc3_.select==10)return sram_.empty()?0xff:sram_[(size_t(ram_bank_)*0x2000+a-0xa000)%sram_.size()];return huc3_.read(infrared_input_light_);}
   if(!ram_enabled_ && mbc_!=0)return 0xff;
   // Cartridge type 0x0F has a real-time clock but no SRAM at all.
   if(mbc_==3&&ram_bank_>=8&&ram_bank_<=12)return (info_.cartridge_type==0x0f||info_.cartridge_type==0x10)?rtc_register(ram_bank_):0xff;
@@ -321,7 +541,15 @@ uint8_t Machine::read(uint16_t a)const{
  if(a<0xe000)return const_cast<Machine*>(this)->wram_byte(a);
  if(a<0xfe00)return const_cast<Machine*>(this)->wram_byte(a-0x2000);
  if(a<0xfea0)return oam_[a-0xfe00];
- if(a<0xff00)return 0xff;
+ if(a<0xff00){
+#ifndef CIPHER_ENABLE_CGB
+  // DMG unused OAM decoder returns zero while the OAM bus is free.
+  // During DMA or modes 2/3 the bus is blocked; corruption is handled above.
+  return ((io_[0x40]&0x80) && (io_[0x41]&3)>=2)?0xff:0;
+#else
+  return 0xff;
+#endif
+ }
  if(a==0xffff)return ie_;
  if(a>=0xff80)return hram_[a-0xff80];
  uint8_t r=a-0xff00;
@@ -367,7 +595,17 @@ uint8_t Machine::read(uint16_t a)const{
 #else
  if(r==0x41)return uint8_t(io_[r]|0x80);
 #endif
- if(r==0x44)return io_[r];
+ if(r==0x44){
+#ifdef CIPHER_ENABLE_CGB
+  // At VBlank entry the LY readback becomes visible before the STAT
+  // comparator/mode/IRQ edge. Keep the internal LY latch unchanged so
+  // writes to LYC/STAT cannot prematurely sample the new readback value.
+  // Two dots is the minimal validated relative separation in this core;
+  // the absolute CGB oscillator phase still needs hardware verification.
+  if(ppu_line_==143 && ppu_dot_>=454)return 144;
+#endif
+  return io_[r];
+ }
  if((r>=0x4d&&r<=0x4f)||(r>=0x51&&r<=0x56)||(r>=0x68&&r<=0x6c)||r==0x70)return 0xff;
  if(r==0x07)return uint8_t(io_[r]|0xf8);
  if(r==0x50)return 0xff;
@@ -375,7 +613,17 @@ uint8_t Machine::read(uint16_t a)const{
  return io_[r];
 }
 void Machine::write(uint16_t a,uint8_t v){
- if(dma_blocks_cpu(a))return;
+ if(dma_blocks_cpu(a)){
+#ifndef CIPHER_ENABLE_CGB
+  // Experimental DMG bus drive: the CPU write data can affect the DMA
+  // destination at T3 without writing the blocked CPU target address.
+  if(oam_dma_active_ && oam_dma_phase_==3 && a<0xfe00){
+   dmg_oam_dma_cpu_write_pending_=true;
+   dmg_oam_dma_cpu_write_data_=v;
+  }
+#endif
+  return;
+ }
 #ifndef CIPHER_ENABLE_CGB
  if(!dma_access_ && a>=0xfe00 && a<0xff00)dmg_oam_corruption(true);
 #endif
@@ -391,6 +639,37 @@ void Machine::write(uint16_t a,uint8_t v){
      !(!kColorBuild && (io_[0x41]&3)==2 && ppu_dot_>=76))return;
  }
  if(a<0x8000){
+  if(mbc_==kSachen1){
+   // Outer bank and mux only latch while inner bank bits 4/5 are set.
+   if(a<0x2000){if((rom_bank_lo_&0x30)==0x30)rom_bank_hi_=v;}
+   else if(a<0x4000)rom_bank_lo_=v?v:1;
+   else if(a<0x6000){if((rom_bank_lo_&0x30)==0x30)sachen_mux_=v;}
+   return;
+  }
+  if(mbc_==kNtOld1){
+   if(a<0x2000){ram_enabled_=(v&15)==10;return;}
+   if(a<0x4000){rom_bank_lo_=v&31;if(!rom_bank_lo_)rom_bank_lo_=1;return;}
+   if((a&0xf000)==0x5000){
+    switch(a&3){
+     case 1: nt_base_=uint8_t((v&63)*2);rom_bank_lo_=1;break;
+     case 2: switch(v&15){case 8:nt_bank_mask_=15;break;case 12:nt_bank_mask_=7;break;case 14:nt_bank_mask_=3;break;case 15:nt_bank_mask_=1;break;default:nt_bank_mask_=31;break;}break;
+     case 3: nt_swap_=(v&16)!=0;break;
+     default:break; // unknown register, not modelled
+    }
+   }
+   return;
+  }
+  if(mbc_==kWisdomTree){rom_bank_lo_=uint8_t(a);return;}
+  if(mbc_==kHuC1){
+   if(a<0x2000)ram_enabled_=(v!=0x0e);
+   else if(a<0x4000)rom_bank_lo_=v&63;
+   else if(a<0x6000)ram_bank_=v&3;
+   return;
+  }
+#ifdef CIPHER_ENABLE_CGB
+  if(mbc_==7){if(a<0x2000)ram_enabled_=(v&15)==10;else if(a<0x4000)rom_bank_lo_=v&127;else if(a<0x6000)mbc7_.gate=v==0x40;return;}
+#endif
+  if(mbc_==0xfe){if(a<0x2000)huc3_.select=v&15;else if(a<0x4000)rom_bank_lo_=v&127;else if(a<0x6000)ram_bank_=v&3;return;}
   if(!mbc_)return;
   // MBC2 decodes address bit A8 *throughout* $0000-$3FFF, not just
   // one $2000 subrange. A8=0 enables RAM; A8=1 selects ROM bank.
@@ -415,7 +694,13 @@ void Machine::write(uint16_t a,uint8_t v){
   return;
  }
  if(a<0xa000){(color_mode_ && vram_bank_?cgb_vram_extra_:vram_)[a-0x8000]=v;return;}
- if(a<0xc000){if(ram_enabled_ || mbc_==0){
+ if(a<0xc000){
+   if(mbc_==kHuC1 && !ram_enabled_){infrared_=v&1;return;}
+#ifdef CIPHER_ENABLE_CGB
+   if(mbc_==7){if(ram_enabled_&&mbc7_.gate)mbc7_.write(a,v,sram_);return;}
+#endif
+   if(mbc_==0xfe){if(huc3_.select==10 && !sram_.empty())sram_[(size_t(ram_bank_)*0x2000+a-0xa000)%sram_.size()]=v;else huc3_.write(v);return;}
+   if(ram_enabled_ || mbc_==0){
     if(mbc_==3&&ram_bank_>=8&&ram_bank_<=12){if(info_.cartridge_type==0x0f||info_.cartridge_type==0x10)rtc_write(ram_bank_,v);return;}
     if(mbc_==3&&ram_bank_>=8)return;
     if(sram_.empty())return;
@@ -496,6 +781,14 @@ void Machine::write(uint16_t a,uint8_t v){
  }
  if(r==7){bool old=timer_input();io_[r]=v&7;if(old&&!timer_input())timer_falling_edge();return;}
  if(r==0x0f){io_[r]=v&31;return;}
+#ifdef CIPHER_ENABLE_CGB
+ // SB is the live shift register, including between link clock edges.
+ if(r==0x01){
+  io_[r]=v;
+  if(io_[2]&0x80){serial_shift_=v;serial_output_high_=(v&0x80)!=0;}
+  return;
+ }
+#endif
  if(r==0x02){
   // CGB SC.1 selects the 262144 Hz internal serial clock (16 CPU T-cycles
   // per bit); monochrome hardware does not expose this selection bit.
@@ -639,6 +932,7 @@ void Machine::rtc_write(uint8_t bank,uint8_t v){
  switch(bank){case 8:rtc_s_=v%60;break;case 9:rtc_m_=v%60;break;case 10:rtc_h_=v%24;break;case 11:rtc_days_=(rtc_days_&0x100)|v;break;case 12:rtc_days_=(rtc_days_&0xff)|((v&1)<<8);rtc_halt_=v&0x40;rtc_carry_=v&0x80;break;default:break;}
 }
 void Machine::rtc_second(){
+ if(mbc_==0xfe){huc3_.advance(1);return;}
  if(rtc_halt_)return;
  if(++rtc_s_>=60){rtc_s_=0;if(++rtc_m_>=60){rtc_m_=0;if(++rtc_h_>=24){rtc_h_=0;++rtc_days_;if(rtc_days_>511){rtc_days_=0;rtc_carry_=true;}}}}
 }
@@ -651,6 +945,9 @@ void Machine::serial_shift_bit(int incoming_bit){
  if(!(io_[2]&0x80) || serial_bits_>=8)return;
  const bool sent=(serial_shift_&0x80)!=0;
  serial_shift_=uint8_t((serial_shift_<<1)|(incoming_bit?1:0));
+#ifdef CIPHER_ENABLE_CGB
+ io_[1]=serial_shift_;
+#endif
  if(++serial_bits_==8){
   serial_output_high_=sent;
   io_[1]=serial_shift_;
@@ -702,7 +999,21 @@ void Machine::dma_tick(){
   // FE00 and FF00 retain their normal OAM/I/O meanings.
   if(from>=0xfe00)from=uint16_t(from-0x2000);
 #endif
-  oam_[oam_dma_offset_]=read(from);
+#ifdef CIPHER_ENABLE_CGB
+  // CGB OAM DMA cannot source echo RAM, OAM or I/O pages.
+  oam_[oam_dma_offset_]=from>=0xe000?0xff:read(from);
+#else
+  dmg_oam_dma_source_read_=true;
+  uint8_t data=read(from);
+  if(dmg_oam_dma_cpu_write_pending_){
+   // Hypothesis: WRAM keeps driving during a write; cartridge/VRAM
+   // read driver releases, allowing the CPU data to reach OAM.
+   data=oam_dma_src_>=0xc0?uint8_t(data&dmg_oam_dma_cpu_write_data_):dmg_oam_dma_cpu_write_data_;
+   dmg_oam_dma_cpu_write_pending_=false;
+  }
+  oam_[oam_dma_offset_]=data;
+  dmg_oam_dma_source_read_=false;
+#endif
   dma_access_=previous;
   if(++oam_dma_offset_>=160){
    oam_dma_active_=false;
@@ -712,6 +1023,9 @@ void Machine::dma_tick(){
   }
  }
  if(start_pending && --oam_dma_start_delay_==0){
+  #ifndef CIPHER_ENABLE_CGB
+  dmg_oam_dma_cpu_write_pending_=false;
+#endif
   oam_dma_src_=oam_dma_pending_src_;
   oam_dma_offset_=0;
   oam_dma_phase_=0;
@@ -743,12 +1057,18 @@ void Machine::rtc_advance_seconds(uint64_t elapsed){
  rtc_s_=uint8_t(clock%60u);
 }
 void Machine::rtc_catch_up_since(uint64_t saved_at){
+ if(loaded_&&mbc_==0xfe){uint64_t now=rtc_unix_now();if(saved_at&&now>saved_at)huc3_.advance(now-saved_at);return;}
  if(!loaded_ || (info_.cartridge_type!=0x0f && info_.cartridge_type!=0x10))return;
  const uint64_t now=rtc_unix_now();
  if(saved_at && now>saved_at)rtc_advance_seconds(now-saved_at);
 }
 size_t Machine::battery_size()const{
  if(!loaded_)return 0;
+ if(mbc_==kHuC1)return sram_.size();
+#ifdef CIPHER_ENABLE_CGB
+ if(mbc_==7)return sram_.size();
+#endif
+ if(mbc_==0xfe)return sram_.size()+257;
  switch(info_.cartridge_type){
   case 0x03:case 0x06:case 0x09:case 0x0d:case 0x13:case 0x1b:case 0x1e:return sram_.size();
   case 0x0f:case 0x10:return sram_.size()+kRtcSaveBytes;
@@ -759,6 +1079,7 @@ bool Machine::battery_export(uint8_t* out,size_t n)const{
  if(n!=battery_size()||(!out&&n))return false;
  if(!n)return true;
  if(!sram_.empty())std::copy(sram_.begin(),sram_.end(),out);
+ if(mbc_==0xfe){std::copy(huc3_.mem.begin(),huc3_.mem.end(),out+sram_.size());out[n-1]=huc3_.seconds;return true;}
  if(n>sram_.size()){
   uint8_t* p=out+sram_.size();
   p[0]='C';p[1]='G';p[2]='R';p[3]='T';p[4]=1;
@@ -772,6 +1093,7 @@ bool Machine::battery_export(uint8_t* out,size_t n)const{
 }
 bool Machine::battery_import(const uint8_t* in,size_t n){
  const size_t expected=battery_size();
+ if(mbc_==0xfe){if(!in || (n!=expected&&n!=sram_.size()))return false;std::copy(in,in+sram_.size(),sram_.begin());if(n==expected){for(unsigned i=0;i<256;i++)huc3_.mem[i]=in[sram_.size()+i]&15;huc3_.seconds=in[n-1]%60;}return true;}
  const bool raw_rtc=(expected>sram_.size() && n==sram_.size()); // legacy RAM-only .sav
  if((n!=expected&&!raw_rtc)||(!in&&n))return false;
  if(n>sram_.size()){
