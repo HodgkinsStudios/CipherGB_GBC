@@ -1,0 +1,99 @@
+name: ACC016 v0.3.1 verified publication
+on:
+  push:
+    branches: ['release/v0.3.1-staging']
+permissions:
+  contents: write
+concurrency:
+  group: ciphergb-v031-publication
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      BASE: c1e48212fc2ee1afd82c686781204aba6c6dafe9
+      EXPECTED_TREE: f581b1a1a8b8974adcf92b219cc4cf0671124f81
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify archive and assemble exact clean release tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          if git ls-remote --exit-code --tags origin refs/tags/v0.3.1; then
+            echo 'Existing release tag; refusing to overwrite' >&2
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          cat .release-staging/part-*.b64 | base64 --decode > "$RUNNER_TEMP/release.zip"
+          echo 'b9c24b94e3c07290513844ec800b39439c198736cdd3e0148cd1838df91241d5  '"$RUNNER_TEMP/release.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/release.zip"
+          mkdir "$RUNNER_TEMP/release-source"
+          unzip -q "$RUNNER_TEMP/release.zip" -d "$RUNNER_TEMP/release-source"
+          git config core.autocrlf false
+          git config core.filemode true
+          git checkout --detach "$BASE"
+          git rm -rf --ignore-unmatch .
+          cp -a "$RUNNER_TEMP/release-source/CipherGB_GBC-main/." .
+          git add -f -A
+          test "$(git ls-files | wc -l)" -eq 196
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+          test ! -e .github/workflows/v03-linux-release.yml
+          git diff --cached --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Release CipherGB_GBC v0.3.1: accuracy, frontend and verified documentation'
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          echo "CANDIDATE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Install Ubuntu dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake libx11-dev zlib1g-dev xvfb xauth unzip python3 libsdl2-2.0-0
+      - name: Audit accuracy and compatibility documentation
+        run: python3 scripts/audit-release-docs.py
+      - name: Build exact release candidate
+        run: |
+          cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
+          cmake --build build/release --parallel 2
+      - name: Verify candidate
+        run: |
+          xvfb-run -a ctest --test-dir build/release --output-on-failure --no-tests=error
+          bash scripts/smoke_cp32_gui.sh
+      - name: Package verified Linux build
+        run: |
+          bash scripts/package-linux-release.sh
+          cd dist
+          sha256sum -c CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CipherGB_GBC-v0.3.1-Linux-x64
+          path: |
+            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip
+            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256
+          if-no-files-found: error
+      - name: Fast-forward main and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$CANDIDATE^{tree}")" = "$EXPECTED_TREE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          if git ls-remote --exit-code --tags origin refs/tags/v0.3.1; then
+            echo 'Existing release tag; refusing to overwrite' >&2
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          git push origin "$CANDIDATE:refs/heads/main"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$CANDIDATE"
+          gh release create v0.3.1 \
+            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip \
+            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256 \
+            --target "$CANDIDATE" --prerelease \
+            --title 'CipherGB_GBC v0.3.1 (Linux x64)' \
+            --notes-file docs/RELEASE_NOTES_v0.3.1.md
