@@ -12,7 +12,9 @@ Optional arguments: `--ram-bytes`, `--battery`, `--timer`, `--rumble`, `--expect
 
 Specification: https://hhug.me/gbx/1.0 and https://hhug.me/gbx/mappers
 
-## Direct launch with explicit cartridge configuration
+## Graphical and direct launch with explicit cartridge configuration
+
+The frontend automatically detects supported ROM/GBX hardware. The cartridge metadata override menu has been removed; explicit command-line or backend overrides remain available for independently established hardware configurations.
 
 The frontend can apply the same standard GBX metadata directly in memory to an original raw `.gb`/`.gbc` image or single-ROM ZIP, without writing a second file:
 

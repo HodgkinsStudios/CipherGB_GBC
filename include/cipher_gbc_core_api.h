@@ -52,6 +52,12 @@ CIPHER_API void ciphergbc_serial_set_input(CipherCore*, int high);
 CIPHER_API int ciphergbc_serial_external_edge(CipherCore*, int incoming_bit);
 /* Audio: signed 16-bit native-endian mono PCM, 32768 Hz. The read consumes samples.
    Buffered audio is not part of the core frame state and is cleared on reset. */
+/* Host-only mixer mask: bit 0..3 = pulse 1, pulse 2, wave, noise.
+   Does not change APU registers or oscillator state. Defaults to all enabled. */
+CIPHER_API void ciphergbc_set_audio_mask(CipherCore*, uint8_t mask);
+/* Independent in-process snapshot; shares immutable ROM, copies mutable state.
+   Destroy with the same core's destroy function. Not a disk save-state format. */
+CIPHER_API CipherCore* ciphergbc_clone(const CipherCore*);
 CIPHER_API uint32_t ciphergbc_audio_sample_rate(void);
 CIPHER_API size_t ciphergbc_audio_available(const CipherCore*);
 CIPHER_API size_t ciphergbc_audio_read(CipherCore*,int16_t* output,size_t capacity);

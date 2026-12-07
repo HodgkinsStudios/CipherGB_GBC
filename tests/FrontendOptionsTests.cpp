@@ -1,4 +1,7 @@
 #include "FrontendOptions.hpp"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
@@ -18,12 +21,12 @@ int main(){
  assert(cipher::gbc_palette::sanitize(12)==0);
  for(unsigned i=0;i<12;++i)assert(cipher::gbc_palette::sanitize(int(i))==i);
  for(int width: {300,760,1200})for(int height: {150,630,1000}){
-  const auto view=cipher::frontend::game_viewport(width,height);
-  assert(view.x==0 && view.y==38 && view.width==width);
-  assert(view.height==height-38-28);
-  assert((0*160/view.width)==0);
-  assert(((view.width-1)*160/view.width)==159);
-  assert(((view.height-1)*144/view.height)==143);
+  auto view=cipher::frontend::game_viewport(width,height);
+  assert(view.x>=0&&view.y>=38&&view.x+view.width<=width&&view.y+view.height<=height-30);
+  assert(std::abs(view.width*144-view.height*160)<160);
+  if(view.width>=160&&view.height>=144)assert(view.width%160==0&&view.height%144==0);
+  view=cipher::frontend::game_viewport(width,height,38,30,2);assert(view.x==0&&view.y==0&&view.width==width&&view.height==height);
+  view=cipher::frontend::game_viewport(width,height,38,30,1);assert(view.y>=0&&view.y+view.height<=height);
  }
  std::filesystem::create_directories(location.parent_path());
  {std::ofstream file(location);file<<"CipherGB_GBC_options_v1\n1\n";}
@@ -35,6 +38,8 @@ int main(){
  read=cipher::frontend::load_options();assert(!read.boot_gb_in_gbc && read.palette==0);
  {std::ofstream file(location);file<<"CipherGB_GBC_options_v2\n1\n-900\n";}
  read=cipher::frontend::load_options();assert(read.boot_gb_in_gbc && read.palette==0);
+ cipher::frontend::Options o;o.boot_gb_in_gbc=true;o.palette=3;o.speed=25;o.muted=true;o.record_timer=true;o.record_toast=false;o.keyboard_only=true;o.gb_audio=3;o.gbc_audio=12;o.video_dir="/tmp/videos with spaces";o.dmg_bios="/tmp/DMG BIOS.bin";o.cgb_bios="/tmp/CGB BIOS.bin";
+ assert(cipher::frontend::save_options(o));read=cipher::frontend::load_options();assert(read.speed==25&&read.muted&&read.record_timer&&!read.record_toast&&read.keyboard_only&&read.gb_audio==3&&read.gbc_audio==12&&read.video_dir==o.video_dir&&read.dmg_bios==o.dmg_bios&&read.cgb_bios==o.cgb_bios);
  std::filesystem::remove_all(tmp);
  std::cout<<"CP32 frontend settings/default/exclusivity/viewport PASS\n";
 }

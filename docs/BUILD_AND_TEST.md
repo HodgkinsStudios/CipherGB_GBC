@@ -1,4 +1,4 @@
-# CipherGB_GBC — Build and Testing (v0.3)
+# CipherGB_GBC — Build and Testing (v0.3.1)
 
 ## Prerequisites
 
@@ -6,7 +6,7 @@ Ubuntu/Debian example:
 
 ```bash
 sudo apt update
-sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev xvfb python3
+sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev libgtk-3-0 xvfb xauth unzip python3
 ```
 
 Requirements: C++17, CMake ≥ 3.16, X11 and zlib development libraries. SDL2 is dynamically loaded for gamepad and audio support. The GTK3 runtime is needed for the graphical File menu picker; command-line ROM loading does not require it. Headless builds do not require X11 or a display.
@@ -25,7 +25,7 @@ cmake -S . -B build/cores -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=OFF
 cmake --build build/cores --parallel 4
 ```
 
-The two libraries use version `0.3.0` and SONAME major `0`. The public C API version is independent of the product version and remains unchanged.
+The product version is centralized in `include/cipher_version.h`; run `./built/CipherGB_GBC --version` to inspect it. The two libraries use version `0.3.1` and SONAME major `0`. The public C API version is independent of the product version and remains 5; ACC015 adds host channel-mask and clone entry points. Keep the matching executable and libraries together.
 
 ## Regression tests
 
@@ -35,21 +35,21 @@ cmake --build build/test --parallel 4
 ctest --test-dir build/test --output-on-failure
 ```
 
-With Python 3 available, the configuration registers 82 headless or 85 frontend-enabled CTests. The helper `bash scripts/build-all.sh` builds and runs the frontend-enabled tests; `bash scripts/build.sh` is its compatibility entry point. `CodeBlocks/CipherGB_GBC.workspace` contains the two core projects and frontend. The Code::Blocks GUI build is not independently verified for this release.
+With Python 3 available, the configuration registers 83 headless or 87 frontend-enabled CTests. The helper `bash scripts/build-all.sh` builds and runs the frontend-enabled tests; `bash scripts/build.sh` is its compatibility entry point. `CodeBlocks/CipherGB_GBC.workspace` contains the two core projects and frontend. The Code::Blocks GUI build is not independently verified for this release.
 
 ## Release preparation verification
 
-The December 5, 2026 source-only release preparation was verified on Debian 13 x64 with GCC 14.2 and CMake 3.31.6: 85/85 frontend-enabled and 82/82 headless CTests, all five X11 smoke scripts, and all five Python hexadecimal-oracle tests passed. Both Release shared library SHA-256 hashes match the exact tested diagnostic baseline. The Code::Blocks IDE build itself was not independently exercised.
+See [Release verification](RELEASE_VERIFICATION.md) for the actual v0.3.1 candidate build, exact core hashes, native/GUI verification, loader recheck and limits. Code::Blocks IDE build remains independently unverified.
 
 ## Linux x64 release packaging
 
-v0.3 is Linux/X11 only. The prepared source tree does not contain precompiled executables or GitHub Actions workflows. Build a release locally using `scripts/build-emulator.sh`; for a separate binary distribution, include `CipherGB_GBC` and both `libCipherGB_Core.so.0` and `libCipherGBC_Core.so.0`, along with their versioned shared libraries and unversioned links. Preserve the library links or ensure equivalent actual files are supplied. The executable resolves the libraries in its own directory. The target machine requires compatible X11, zlib and C++ runtime libraries. SDL2 and GTK3 remain optional dynamically loaded dependencies.
-
-No GitHub release or binary asset is assumed to exist until it is actually published.
+After a verified Release build, run `bash scripts/package-linux-release.sh`. This packages only the executable, both shared-library version sets, release notes, user guide, legal notes and helper license; it verifies the extracted version, dependency resolution and ZIP integrity and writes a SHA-256 manifest. It never publishes. The owner-authorized `.github/workflows/v031-linux-release.yml` builds, tests and verifies an Ubuntu ZIP, then publishes the v0.3.1 prerelease only on main when the workflow file changes or on manual dispatch. It refuses to overwrite an existing tag. Normal CI remains separate. See [publication checklist](RELEASE_VERIFICATION.md).
 
 ## External ROM evaluation
 
 No ROMs, firmware or external reference image binaries are bundled. Supply lawful external inputs separately. `scripts/rom_baseline.py`, `scripts/ppu_dma_baseline.py`, `scripts/cgb_diagnostics.py` and the reusable harnesses in `tests/gb_accuracy/` and `tests/gbc_accuracy/` support additional model-qualified checks. Some tools require explicit input/archive paths; use their usage or `--help` before running. The optional `CIPHER_BUILD_DMG_TICK_TRACE=ON` builds a separate `libCipherGB_TCycleTrace.so` for trace observation without changing the production cores.
+
+Run `python3 scripts/audit-release-docs.py` to validate the release chart rows, qualified and supplemental GBC results, recorded-budget GB comparison and commercial loader evidence without external ROMs.
 
 The published [external accuracy report](ACCURACY.md) and [commercial compatibility report](COMPATIBILITY.md) include complete hash-indexed results. The separate checkpoint archives retain the exact sweep scripts and immutable raw logs; they are not required to build the emulator.
 
@@ -67,8 +67,8 @@ bash scripts/smoke_zip_roms.sh
 bash scripts/smoke_cp32_gui.sh
 ```
 
-These scripts exercise core switching, rendering, controller configuration, ZIP loading, save persistence and the native X11 interface with generated synthetic cartridges.
+These scripts exercise core switching, rendering, controller configuration, ZIP loading, save persistence, PNG/AVI capture, recording interlocks, per-core input/audio, actual rewind, fast-forward and fullscreen geometry with generated synthetic cartridges. The `virtual_gamepad` CTest exercises SDL2 virtual joystick buttons, axes, hats, switching and disconnect/reconnect; it is skipped if SDL2 virtual joystick support is unavailable or physical devices are present.
 
 ## Clean source tree
 
-Build output is generated under `build/` and `built/`. Keep these directories, caches, temporary logs, ROMs, firmware, user data and generated results outside source releases. The v0.3 package includes source, documentation, artwork, reusable tests and build helpers only.
+Build output is generated under `build/` and `built/`. Keep these directories, caches, temporary logs, ROMs, firmware, user data and generated results outside source releases. The v0.3.1 package includes source, documentation, artwork, reusable tests and build helpers only.

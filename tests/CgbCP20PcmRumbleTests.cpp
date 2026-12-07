@@ -55,6 +55,40 @@ int main(){
  ciphergbc_debug_write(c,0xff26,0); // NR52 power off silences channels
  CHECK(ciphergbc_debug_read(c,0xff76)==0);
  CHECK(ciphergbc_debug_read(c,0xff77)==0);
+ // ACC007: active CGB wave RAM aliases the current playback byte;
+ // after the trigger delay it advances to the next byte, independently
+ // of the CPU address. Disabling the DAC restores direct addressing.
+ ciphergbc_debug_write(c,0xff26,0x80);
+ ciphergbc_debug_write(c,0xff30,0x10);
+ ciphergbc_debug_write(c,0xff31,0x32);
+ ciphergbc_debug_write(c,0xff32,0x54);
+ ciphergbc_debug_write(c,0xff3f,0xab);
+ ciphergbc_debug_write(c,0xff1a,0x80);
+ ciphergbc_debug_write(c,0xff1d,0xff);
+ ciphergbc_debug_write(c,0xff1e,0x87);
+ CHECK(ciphergbc_debug_read(c,0xff3f)==0x10);
+ ciphergbc_run_cycles(c,4);
+ CHECK(ciphergbc_debug_read(c,0xff3f)==0x10);
+ ciphergbc_run_cycles(c,4);
+ CHECK(ciphergbc_debug_read(c,0xff3f)==0x10);
+ ciphergbc_run_cycles(c,4);
+ CHECK(ciphergbc_debug_read(c,0xff3f)==0x32);
+ ciphergbc_debug_write(c,0xff3f,0x99);
+ ciphergbc_debug_write(c,0xff1a,0);
+ CHECK(ciphergbc_debug_read(c,0xff31)==0x99);
+ CHECK(ciphergbc_debug_read(c,0xff3f)==0xab);
+ // ACC008: NR52 power cycling clears the CGB channel length latch
+ // but must not clear wave RAM. Retrigger CH2 without writing NR21:
+ // a fresh counter lasts 64 length clocks, not the old single clock.
+ ciphergbc_debug_write(c,0xff16,0x3f);
+ ciphergbc_debug_write(c,0xff26,0);
+ ciphergbc_debug_write(c,0xff26,0x80);
+ CHECK(ciphergbc_debug_read(c,0xff31)==0x99);
+ ciphergbc_debug_write(c,0xff17,0xf0);
+ ciphergbc_debug_write(c,0xff19,0xc0);
+ CHECK((ciphergbc_debug_read(c,0xff26)&2)!=0);
+ ciphergbc_run_cycles(c,16384);
+ CHECK((ciphergbc_debug_read(c,0xff26)&2)!=0);
  ciphergbc_destroy(c);
  // Native monochrome library does not expose these color-only registers.
  auto mono=cart(0,false);CipherCore* g=ciphergb_create();CHECK(g);

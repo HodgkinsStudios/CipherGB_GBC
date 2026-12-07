@@ -1,14 +1,80 @@
-# CipherGB_GBC v0.3 — External hardware accuracy test ROMs
+# CipherGB_GBC v0.3.1 — Hardware accuracy
 
-**HodgkinsStudios** · Linux / C++17 · Fresh execution baseline, December 5, 2026
+**Release candidate (ACC015, host-control update)** · CGB-C and DMG-C reference profiles where applicable. Results are ROM-, oracle- and model-specific, not a hardware-completeness score.
 
-**Scope:** This document is independent of [commercial ROM compatibility](COMPATIBILITY.md) and native CTest regressions. It reports fresh measurements of the unchanged v0.3 Release cores; no historical verdicts were imported.
+## Current tracking results
 
-**Attempt coverage:** 7,632/7,632 applicable ROM/core combinations (100.00%). 7,308 actually executed; 324 GB loads blocked by the automatic loader. 398 supplemental executions (17 additional blocked load attempts). Coverage is not hardware accuracy.
+318 originally failing GBC ROMs have confirmed FAIL → PASS transitions since v0.3 (25.32% of the original 1,256 failures). The GB implementation was not the accuracy-development target; the GB external verdicts below remain historical; ACC015 paired 1,093 historical GB PASS entries against ACC014 for 15 frames. The subsequent recovery verification extended the comparison to all 1,207 historical GB PASS/FAIL entries over their recorded frame budgets, with all observable digests matching.
 
-The input collections contain 4,692 entries; 4,630 distinct ROM SHA-256 hashes and 62 exact duplicates. Original aliases and all verification details are preserved in [ACCURACY_RESULTS.csv](ACCURACY_RESULTS.csv).
+| Core / evidence | PASS | FAIL / outstanding | UNVERIFIED | LOAD_BLOCKED | MODEL_MISMATCH | N/A |
+|---|---:|---:|---:|---:|---:|---:|
+| GB (v0.3 historical) | 1,093 | 114 | 1,371 | 324 | 100 | 1,628 |
+| GBC (v0.3 historical) | 1,964 | 1,256 | 722 | 0 | 688 | 0 |
+| GBC (v0.3.1 tracking) | **2,282** | **938** | 722 | 0 | 688 | 0 |
 
-## Results summary
+Tracking retains historical verdicts where not re-established. It is **not a fresh full-suite result**. All 4,630 distinct test-ROM hashes remain in the CSV.
+
+## Latest executed GBC evidence
+
+The ACC015 qualified 3,183-ROM sweep recorded 2,203 PASS, 928 FAIL, 52 UNVERIFIED. An additional 37 historical image/serial cases produced 36 PASS and one unchanged visual difference (192 RGB5 pixels, `gambatte/bgen/bgoff_bgon_sprite_above_window.gbc`). Combined, 3,220 distinct rows were rerun: 2,239 PASS, 928 FAIL, 52 UNVERIFIED, one VISUAL_DIFFERENCE. The other 1,410 rows were not rerun. Ten originally failing tests have inconclusive verdicts and remain in the 938 outstanding count. The historical visual PASS is retained only in the tracking column; it is not a fresh pass. ACC015 adds host-facing mixer and clone functions. Every qualified verdict matches ACC012, and the supplementary cases match ACC014; these are fresh executions.
+
+- [Qualified per-ROM results](accuracy/release/qualified.csv)
+- [Supplemental image/serial results](accuracy/release/historical_passes.csv)
+- [Paired GB short behavior results](accuracy/release/gb_behavior.csv)
+- [Paired GB recorded-budget results (1,207 entries)](accuracy/release/gb_parent_compare.csv)
+- [Release verification and provenance](RELEASE_VERIFICATION.md)
+- [Full CSV with all original and checkpoint verdicts](ACCURACY_RESULTS.csv)
+
+## Accuracy development history
+
+| Checkpoint | Main change | New passes | GBC tracking PASS | Outstanding FAIL |
+|---|---|---:|---:|---:|
+| v0.3 baseline | Original evidence | — | 1,964 | 1,256 |
+| ACC001 | Boot handoff and OAM DMA bus domains | 54 | 2,018 | 1,202 |
+| ACC002 | OAM DMA source-bus sampling / I/O | 69 | 2,087 | 1,133 |
+| ACC003 | DMA source decoding and WRAM address-line contention | 102 | 2,189 | 1,031 |
+| ACC004 | Extra OAM storage and DMA blocking | 24 | 2,213 | 1,007 |
+| ACC005 | DMA bank latching | 4 | 2,217 | 1,003 |
+| ACC006 | Serial divider and IRQ timing | 21 | 2,238 | 982 |
+| ACC007 | CH3 wave RAM ownership and trigger delay | 13 | 2,251 | 969 |
+| ACC008 | NR52 power reset; version retarget | 0 | 2,251 | 969 |
+| ACC009 | VRAM DMA counter and source reads | 3 | 2,254 | 966 |
+| ACC010 | GDMA setup and extra OAM aliases | 3 | 2,257 | 963 |
+| ACC011 | Independent PPU palette/OAM bus release | 24 | 2,281 | 939 |
+| ACC012 | Unclipped OBJ fetch alignment | 1 | 2,282 | 938 |
+| ACC013 | Release preparation / loader recheck | 0 | 2,282 | 938 |
+| ACC014 | CipherSMS-style frontend redesign | 0 | 2,282 | 938 |
+| ACC015 | Per-core controls/audio and bounded rewind; fresh regression verification | 0 | 2,282 | 938 |
+| ACC016 | Release audit; incorporate expanded GB comparison | 0 | 2,282 | 938 |
+
+All retained changes were evaluated against prior qualified passes. ACC001–ACC007 originally targeted v0.4; the product target was changed to v0.3.1 in ACC008. No new core changes in ACC013 or ACC014. The exact parent checkpoint and historical experimental logs remain preserved separately.
+
+## Current tracking by suite
+
+| Suite | GBC baseline PASS | GBC baseline FAIL | GBC tracking PASS | GBC outstanding FAIL | GBC UNVERIFIED | GBC MODEL_MISMATCH |
+|---|---:|---:|---:|---:|---:|---:|
+| age-test-roms | 2 | 0 | 2 | 0 | 33 | 12 |
+| blargg | 20 | 0 | 20 | 0 | 16 | 22 |
+| bully | 0 | 0 | 0 | 0 | 1 | 0 |
+| cgb-acid-hell | 0 | 0 | 0 | 0 | 1 | 0 |
+| cgb-acid2 | 1 | 0 | 1 | 0 | 0 | 0 |
+| dmg-acid2 | 0 | 0 | 0 | 0 | 1 | 0 |
+| gambatte | 1740 | 1250 | 2055 | 935 | 472 | 60 |
+| gbc-colorbars | 0 | 0 | 0 | 0 | 1 | 0 |
+| gbmicrotest | 0 | 0 | 0 | 0 | 0 | 512 |
+| little-things-gb | 1 | 0 | 1 | 0 | 1 | 0 |
+| local-cgb-diagnostics | 0 | 0 | 0 | 0 | 8 | 0 |
+| mbc3-tester | 0 | 0 | 0 | 0 | 1 | 0 |
+| mealybug-tearoom-tests | 0 | 0 | 0 | 0 | 35 | 0 |
+| mooneye-test-suite | 144 | 6 | 147 | 3 | 29 | 50 |
+| mooneye-test-suite-wilbertpol | 42 | 0 | 42 | 0 | 55 | 24 |
+| rtc3test | 0 | 0 | 0 | 0 | 1 | 0 |
+| same-suite | 11 | 0 | 11 | 0 | 59 | 8 |
+| scribbltests | 2 | 0 | 2 | 0 | 6 | 0 |
+| strikethrough | 0 | 0 | 0 | 0 | 1 | 0 |
+| turtle-tests | 1 | 0 | 1 | 0 | 1 | 0 |
+
+## Historical v0.3 results summary
 
 | Core | PASS | FAIL | UNVERIFIED | LOAD_BLOCKED | MODEL_MISMATCH | PENDING | N/A (header) | Attempted |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -23,7 +89,7 @@ The input collections contain 4,692 entries; 4,630 distinct ROM SHA-256 hashes a
 - MODEL_MISMATCH: the ROM ran, but its documented reference targets a different hardware model/revision. Excluded from qualified PASS/FAIL counts.
 - N/A: CGB-exclusive 0xC0 header with no documented DMG target; not run on the GB core. PENDING: applicable run not yet executed.
 
-## Test suites
+## Historical v0.3 test suites
 
 | Suite | GB PASS | GB FAIL | GB UNVERIFIED | GB load blocked | GB model mismatch | GB N/A | GBC PASS | GBC FAIL | GBC UNVERIFIED | GBC load blocked | GBC model mismatch |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -48,7 +114,7 @@ The input collections contain 4,692 entries; 4,630 distinct ROM SHA-256 hashes a
 | strikethrough | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
 | turtle-tests | 2 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 0 | 0 |
 
-## Reproducible methodology
+## Historical v0.3 reproducible methodology
 
 - Exact source baseline: clean v0.3 archive SHA-256 `dee47feca2be9e24529819c99641e5b08f4de389aba9cb78b2c0a6720dc74a28`. Fresh instances, default automatic mapper configuration, no BIOS/boot ROM, no battery saves or controller input. No game-specific changes. GB core runs DMG; GBC core uses header-selected native CGB or backwards-compatible mode.
 - Core hashes match the commercial sweep:
@@ -73,9 +139,9 @@ The input collections contain 4,692 entries; 4,630 distinct ROM SHA-256 hashes a
 
 The standalone diagnostic ROM hashes are included in the complete chart linked below.
 
-## Complete accuracy chart
+## Complete accuracy chart — baseline and current evidence
 
-All 4,630 distinct ROM hashes are listed once, sorted by suite, ROM path and SHA-256. Each page includes both core statuses and verification methods. Use the [complete results CSV](ACCURACY_RESULTS.csv) to search or filter every result and its evidence.
+All 4,630 distinct ROM hashes are listed once, sorted by suite, ROM path and SHA-256. Each page includes both historical core statuses, GBC tracking and the latest GBC execution. Per-ROM verification methods and checkpoint history are in the CSV. Use the [complete results CSV](ACCURACY_RESULTS.csv) to search or filter every result and its evidence.
 
 | Page | Rows | First test suite | Last test suite |
 |---|---:|---|---|

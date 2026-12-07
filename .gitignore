@@ -37,3 +37,6 @@ __pycache__/
 /tests/gb_accuracy/full_results.csv
 /tests/gb_accuracy/GB_ROM_EXCLUSIONS.csv
 /tests/gbc_accuracy/GBC_ALL_ROM_RESULTS.csv
+
+# Local release packages
+/dist/

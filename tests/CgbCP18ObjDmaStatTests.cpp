@@ -59,6 +59,18 @@ int main(){
  wr(c,0xfe00,16);wr(c,0xfe01,28);wr(c,0xfe02,1);wr(c,0xfe03,0);
  wr(c,0xff40,0x93);
  int sprite=hblank_dot(c);check(sprite>=base+6 && sprite<=base+14,"OBJ dot-scheduled stall length 6..11");
+ // Off-left OBJ alignment uses the original OAM X, not clamped LCD X.
+ // NOPs let the CPU probe the HBlank boundary at four-clock intervals.
+ auto nop_rom=r;nop_rom[0x100]=nop_rom[0x101]=0;
+ for(int x : {7,8}){
+  reset(c,nop_rom);wr(c,0xff40,0);wr(c,0xfe00,16);wr(c,0xfe01,x);
+  wr(c,0xff40,0x93);ciphergbc_run_cycles(c,256);
+  check((rd(c,0xff41)&3)==3,"off-left sprite still fetching before dot 260");
+  ciphergbc_run_cycles(c,4);
+  check((rd(c,0xff41)&3)==(x==7?0:3),"unclipped X controls OBJ alignment boundary");
+  ciphergbc_run_cycles(c,4);
+  check((rd(c,0xff41)&3)==0,"both sprite cases release into HBlank");
+ }
  // PPU mode-2 scans each OAM entry at its own pair of dots. A running
  // OAM DMA owns that bus: it must not expose freshly-copied late bytes
  // to a synthetic "all-at-dot-80" scan.

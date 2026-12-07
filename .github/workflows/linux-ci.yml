@@ -18,7 +18,9 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake libx11-dev zlib1g-dev xvfb
+          sudo apt-get install -y --no-install-recommends build-essential cmake libx11-dev zlib1g-dev xvfb xauth python3 libsdl2-2.0-0
+      - name: Audit accuracy and compatibility documentation
+        run: python3 scripts/audit-release-docs.py
       - name: Configure frontend and core tests
         run: cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
       - name: Build both cores, frontend and tests

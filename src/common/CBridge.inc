@@ -7,6 +7,8 @@ struct CipherCore { cipher::Machine machine; };
 #define CIPHER_JOIN(a,b) CIPHER_JOIN2(a,b)
 #define API(name) CIPHER_JOIN(CIPHER_PREFIX, name)
 extern "C" {
+void API(_set_audio_mask)(CipherCore* p,uint8_t mask){if(p)p->machine.set_audio_mask(mask);}
+CipherCore* API(_clone)(const CipherCore* p){if(!p)return nullptr;try{return new CipherCore(*p);}catch(...){return nullptr;}}
 uint32_t API(_audio_sample_rate)(void) {return cipher::Machine::audio_rate();}
 size_t API(_audio_available)(const CipherCore* p) {return p?p->machine.audio_available():0;}
 size_t API(_audio_read)(CipherCore* p,int16_t* out,size_t count) {return p?p->machine.audio_read(out,count):0;}

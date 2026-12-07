@@ -22,11 +22,11 @@ size_t Machine::audio_read(int16_t* out,size_t n){
 }
 uint8_t Machine::apu_read(uint8_t r) const {
  if(r>=0x30){
-  // Monochrome APU CH3 owns wave RAM while it is playing. It exposes only
-  // the byte it has just fetched, for the next two T-clocks. CGB silicon
-  // instead allows reads from any addressed wave-RAM byte.
-  if(!kColorBuild && voices_[2].on){
-   if(!wave_ram_access_window_)return 0xff;
+  // Active CH3 owns the wave RAM address bus. DMG exposes the fetched
+  // byte only in its two-T-clock access window; CGB allows access to
+  // the current playback byte regardless of the requested address.
+  if(voices_[2].on){
+   if(!kColorBuild && !wave_ram_access_window_)return 0xff;
    return sound_[0x20+(voices_[2].waveform_step>>1)];
   }
   return sound_[r-0x10];
@@ -54,6 +54,8 @@ void Machine::apu_trigger(unsigned ch){
  // position and noise channel resets its LFSR on a trigger.
  if(ch==2){v.waveform_step=0;wave_ram_access_window_=0;}
  v.oscillator_timer=apu_timer_period(ch);
+ // CGB wave playback first advances after an additional six APU clocks.
+ if(kColorBuild && ch==2)v.oscillator_timer+=6;
  if(ch!=2){int reg=ch==0?2:ch==1?7:0x11;v.volume=uint8_t(sound_[reg]>>4);v.envelope_timer=uint8_t((sound_[reg]&7)?(sound_[reg]&7):8);}
  if(ch==3)v.lfsr=0x7fff;
  if(ch==0){v.sweep_negate_used=false;v.sweep_shadow=apu_period(0);v.sweep_timer=uint8_t(((sound_[0]>>4)&7)?((sound_[0]>>4)&7):8);
@@ -66,8 +68,8 @@ void Machine::apu_trigger(unsigned ch){
 }
 void Machine::apu_write(uint8_t r,uint8_t value){
  if(r>=0x30){
-  if(!kColorBuild && voices_[2].on){
-   if(wave_ram_access_window_)
+  if(voices_[2].on){
+   if(kColorBuild || wave_ram_access_window_)
     sound_[0x20+(voices_[2].waveform_step>>1)]=value;
    return;
   }
@@ -79,7 +81,12 @@ void Machine::apu_write(uint8_t r,uint8_t value){
    bool was_on=bool(sound_[0x16]&0x80);
    for(auto& v:voices_)v.on=false;
    wave_ram_access_window_=0;
-   if(was_on)for(unsigned i=0;i<0x16;i++)sound_[i]=0;
+   if(was_on){
+    for(unsigned i=0;i<0x16;i++)sound_[i]=0;
+    // CGB power-off clears channel state, including the length counters.
+    // DMG retains its existing length-counter behavior. Wave RAM is separate.
+    if(kColorBuild)voices_={};
+   }
    sound_[0x16]=0;
    } else if(!(sound_[0x16]&0x80)) {
    sound_[0x16]=0x80;apu_sequence_=0;
@@ -243,6 +250,7 @@ void Machine::apu_sample(){
  }
  double left=0,right=0;
  for(unsigned i=0;i<4;i++){
+  if(!(audio_mask_&(1u<<i)))continue;
   if(sound_[0x15]&(1<<(i+4)))left+=outputs[i];
   if(sound_[0x15]&(1<<i))right+=outputs[i];
  }

@@ -1,10 +1,10 @@
-# CipherGB_GBC v0.3 — System Completeness & Accuracy Audit
+# CipherGB_GBC v0.3.1 — System Completeness & Accuracy Audit
 
 **HodgkinsStudios**  
 **Scope:** independently compiled DMG and CGB cores, shared hardware implementation, Linux/X11 frontend and native tests.  
 **Status:** Experimental; not a claim of complete hardware accuracy or universal compatibility.
 
-> **Executive assessment:** Both cores implement the major Game Boy hardware subsystems. v0.3 improves cartridge decoding and explicit cartridge metadata support, and substantially refines the DMG DMA and memory-bus model. Remaining timing differences, peripherals and uncommon cartridge configurations require further validation.
+> **Executive assessment:** Both cores implement the major Game Boy hardware subsystems. v0.3 introduced improved cartridge decoding and explicit cartridge metadata support, and substantially refined the DMG DMA and memory-bus model. Remaining timing differences, peripherals and uncommon cartridge configurations require further validation.
 
 ## 1. Evidence hierarchy
 
@@ -17,7 +17,7 @@ A passing internal test is not a measurement of the percentage of hardware imple
 
 ## 2. Native verification
 
-Release preparation verified 82/82 headless and 85/85 frontend-enabled CTests with GCC 14.2 and CMake on Debian Linux x64. All five X11 smoke-test scripts and five additional Python hexadecimal-oracle unit tests passed. These checks establish implementation regression coverage, not full hardware correctness.
+ACC015 frontend refinement verified 87/87 frontend-enabled CTests with GCC 14.2 and CMake on Debian Linux x64. All seven X11 integrations passed. The 83-test headless configuration count is documented separately. These checks establish implementation regression coverage, not full hardware correctness.
 
 | Area | Coverage |
 |---|---|
@@ -27,13 +27,17 @@ Release preparation verified 82/82 headless and 85/85 frontend-enabled CTests wi
 | DMA | OAM DMA source sampling and write contention; CGB VRAM DMA |
 | Cartridge controllers | Standard controllers, selected extended controllers, GBX and explicit configuration |
 | APU | Channel timing, wave RAM ownership, sweep and PCM paths |
-| Frontend | Controller configuration, palette settings, cartridge metadata and ZIP loading |
+| Frontend | CipherSMS-style desktop, controller/joystick configuration, palette settings, BIOS and cartridge metadata, ZIP loading, fullscreen, capture, speed, pause/mute |
 
 See [Build and testing](BUILD_AND_TEST.md) for reproduction. Native tests use generated data rather than distributing external ROMs.
 
 ## External hardware verification (v0.3)
 
-The fresh [external accuracy baseline](ACCURACY.md) attempted 7,632 ROM/core combinations: 3,057 PASS, 1,370 FAIL, 2,093 UNVERIFIED, 324 LOAD_BLOCKED and 788 MODEL_MISMATCH. These are model- and oracle-qualified results for 4,630 unique test ROMs. The separate [commercial compatibility sweep](COMPATIBILITY.md) executed 2,363 combinations: 2,079 PASS, 4 FAIL and 280 UNVERIFIED. The remaining failing/inconclusive diagnostics require further investigation; neither count establishes a hardware accuracy percentage.
+The historical [external accuracy baseline](ACCURACY.md) attempted 7,632 ROM/core combinations: 3,057 PASS, 1,370 FAIL, 2,093 UNVERIFIED, 324 LOAD_BLOCKED and 788 MODEL_MISMATCH. These are model- and oracle-qualified results for 4,630 unique test ROMs. The separate [commercial compatibility sweep](COMPATIBILITY.md) executed 2,363 combinations: 2,079 PASS, 4 FAIL and 280 UNVERIFIED. The remaining failing/inconclusive diagnostics require further investigation; neither count establishes a hardware accuracy percentage.
+
+## Current v0.3.1 evidence
+
+The ACC015 tracking inventory has 318 confirmed GBC FAIL → PASS transitions, with 938 original failures outstanding (including ten inconclusive). The qualified and supplemental sweeps and their limitations are in [Accuracy](ACCURACY.md); all 2,363 historical commercial loader return codes were reproduced in ACC015, but startup verdicts remain historical. All 1,207 historical GB PASS/FAIL entries also matched ACC014 in the recorded-budget paired comparison; GB hardware-oracle verdicts are unchanged.
 
 ## 3. Subsystem assessment
 
@@ -41,11 +45,11 @@ The fresh [external accuracy baseline](ACCURACY.md) attempted 7,632 ROM/core com
 |---|---|---|---|
 | SM83 CPU | Implemented | Implemented | Exact timing at some HALT, STOP and IRQ boundaries |
 | MMU and interrupts | Implemented | Implemented | Bus contention and model-specific timing refinements remain |
-| PPU / LCD | DMG FIFO, window, OBJ, STAT | CGB attributes, palettes, VRAM banks, rendering | Further physical validation of pixel, HBlank, STAT and scroll edges |
-| OAM DMA | Source sampling, CPU bus contention, internal IE and unusable OAM behavior | Model-specific bus ownership | Remaining DMG high-page POP and other transfer/IRQ/HALT timing cases |
-| VRAM DMA | Not applicable | GDMA and HBlank DMA | Edge conditions and bus-phase verification |
-| Timer / serial | Timer and digital serial interfaces | Timer, serial, speed switch | Real link peer and physical timing not fully validated |
-| Audio | Four channels and PCM | Four channels and PCM | Analog fidelity and edge timing require further verification |
+| PPU / LCD | DMG FIFO, window, OBJ, STAT | CGB attributes, palettes, VRAM banks, separate palette/OAM release phases, OBJ alignment | Further physical validation of pixel, HBlank, STAT and scroll edges |
+| OAM DMA | Source sampling, CPU bus contention, internal IE and unusable OAM behavior | Model-specific bus ownership, extra OAM aliases, bank latches and source-bus contention | Remaining DMG high-page POP and other transfer/IRQ/HALT timing cases |
+| VRAM DMA | Not applicable | GDMA setup, full destination counter and HBlank DMA | Edge conditions and bus-phase verification |
+| Timer / serial | Timer and digital serial interfaces | Timer, divider-aligned serial, speed switch | Real link peer and physical timing not fully validated |
+| Audio | Four channels and PCM | Four channels, active CH3 RAM and NR52 reset, PCM | Analog fidelity and edge timing require further verification |
 | Persistence | Battery SRAM, supported RTC | Battery SRAM, supported RTC, MBC7 EEPROM model | Exotic cartridge persistence and hardware-specific timing |
 | Infrared / external devices | Supported mapper digital signals | Digital IR and mapper signals | No complete physical IR, printer or cable integration |
 
@@ -68,7 +72,7 @@ Unlisted or unsupported hardware should not be assumed to work. Hardware configu
 
 ## 5. Application completeness
 
-The Linux/X11 frontend supports cartridge selection, reset, keyboard and optional gamepad remapping, audio output, battery saves, and DMG compatibility palettes on the CGB core. No Windows frontend, application-level save-state menu, fullscreen toggle or fully integrated multiplayer peripheral support is advertised.
+The Linux/X11 frontend supports cartridge selection, reset, keyboard and optional gamepad remapping, audio output, battery saves, and DMG compatibility palettes on the CGB core. The CipherSMS-style frontend adds centered scaling, fullscreen modes, native capture, per-core input/audio profiles and bounded in-memory rewind. Persistent save-state/TAS, live cheats, Windows frontend and fully integrated multiplayer peripherals are not implemented.
 
 ## 6. Accuracy priorities
 

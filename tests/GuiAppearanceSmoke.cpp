@@ -49,56 +49,32 @@ static std::pair<int,int> prefs(){
  std::ifstream f(std::string(xdg)+"/CipherGB_GBC/options.cfg");
  std::string version;int boot=-1,pal=-1;
  f>>version>>boot>>pal;
- if(version!="CipherGB_GBC_options_v2")return {-1,-1};
+ if(version!="CipherGB_GBC_options_v4")return {-1,-1};
  return {boot,pal};
 }
 static void expect(bool ok,const char* what){
  if(!ok){std::cerr<<"FAIL: "<<what<<"\n";std::exit(10);}
 }
 int main(){
- Display* d=XOpenDisplay(nullptr);expect(d!=nullptr,"X display");
- Window w=None;
- for(int i=0;i<80&&!w;++i){w=find_named(d,DefaultRootWindow(d),760);std::this_thread::sleep_for(std::chrono::milliseconds(50));}
- expect(w!=None,"exact application title");
- std::this_thread::sleep_for(std::chrono::milliseconds(350));
- // Must not enter a disabled palette submenu.
- click(d,w,89,20);click(d,w,105,118);
- expect(prefs()==std::pair<int,int>(-1,-1),"disabled palette is inert");
- // Enable boot-GB-in-GBC, then select palette #3 (Down/Pastel).
- click(d,w,89,20);click(d,w,100,89);
- expect(prefs()==std::pair<int,int>(1,0),"first palette selected by default");
- click(d,w,89,20);click(d,w,100,118);click(d,w,392,102+3*24+12);
- expect(prefs()==std::pair<int,int>(1,3),"exactly one palette selected and saved");
- // Switch the running DMG ROM to GBC compatibility on reset.
- click(d,w,22,20);click(d,w,24,88);
- std::this_thread::sleep_for(std::chrono::milliseconds(500));
- const unsigned long pastel=pixel(d,w,1,180);
- expect((pastel&0xffff00ul)==0xffff00ul && (pastel&255ul)>130ul,"Pastel framebuffer recolored");
- // Exercise resize and every edge of the black content area.
- XResizeWindow(d,w,1103,777);XFlush(d);
- std::this_thread::sleep_for(std::chrono::milliseconds(350));
- for(const auto& pt: std::vector<std::pair<int,int>>{{1,39},{1101,39},{1,400},{1101,400},{1,747},{1101,747}})
-  expect(pixel(d,w,pt.first,pt.second)==pastel,"game image fills resized viewport edge");
- // Inverted palette #11 must be selectable and immediately affect live video.
- click(d,w,89,20);click(d,w,105,118);click(d,w,392,102+11*24+12);
- expect(prefs()==std::pair<int,int>(1,11),"last palette persists");
- std::this_thread::sleep_for(std::chrono::milliseconds(400));
- expect(pixel(d,w,1,400)==0x000000ul,"inverted palette applied without reset");
- click(d,w,22,20);click(d,w,25,88);
- std::this_thread::sleep_for(std::chrono::milliseconds(300));
- expect(pixel(d,w,1,400)==0x000000ul,"palette survives reset");
- // Disabling the boot option hides the submenu and retains selection.
- click(d,w,89,20);click(d,w,110,89);
- expect(prefs()==std::pair<int,int>(0,11),"disabled boot mode retains palette");
- click(d,w,89,20);click(d,w,110,118);
- expect(prefs()==std::pair<int,int>(0,11),"disabled palette cannot change selection");
- // Controller window must also have precisely the ASCII application title.
- click(d,w,89,20);click(d,w,97,55);
- Window controller=None;
- for(int i=0;i<40&&!controller;++i){controller=find_named(d,DefaultRootWindow(d),730);std::this_thread::sleep_for(std::chrono::milliseconds(50));}
- expect(controller!=None,"exact controller window title");
- click(d,controller,540,445);
- click(d,w,22,20);click(d,w,24,120);
- std::cout<<"CP32 X11 exact titles, menu gating, exclusive palette, live palette, resizing PASS\n";
- XCloseDisplay(d);
+ Display* d=XOpenDisplay(nullptr);expect(d!=nullptr,"X display");Window w=None;
+ for(int i=0;i<80&&!w;++i){w=find_named(d,DefaultRootWindow(d),1100);std::this_thread::sleep_for(std::chrono::milliseconds(50));}
+ expect(w!=None,"exact application title");std::this_thread::sleep_for(std::chrono::milliseconds(400));
+ // The palette submenu is disabled until boot-GB-in-GBC is selected.
+ click(d,w,340,20);click(d,w,340,118);expect(prefs()==std::pair<int,int>(-1,-1),"disabled palette is inert");
+ click(d,w,340,89);expect(prefs()==std::pair<int,int>(1,0),"first palette selected by default");
+ // Select through Hardware panel (same underlying 12 exclusive presets).
+ click(d,w,340,20);click(d,w,340,118);click(d,w,760,38+2*32+3*32+16);expect(prefs()==std::pair<int,int>(1,3),"palette selected and saved");
+ click(d,w,22,20);click(d,w,24,88);std::this_thread::sleep_for(std::chrono::milliseconds(500));
+ const unsigned long pastel=pixel(d,w,550,330);std::cerr<<"Pastel pixel: "<<std::hex<<pastel<<std::dec<<"\n";expect((pastel&0xffff00ul)==0xffff00ul&&(pastel&255ul)>130ul,"Pastel framebuffer recolored");
+ XResizeWindow(d,w,1103,777);XFlush(d);std::this_thread::sleep_for(std::chrono::milliseconds(350));
+ // 4x 160x144 image centered in 1103 x 709 available area.
+ const int left=(1103-640)/2,top=38+(709-576)/2;
+ for(const auto& pt:std::vector<std::pair<int,int>>{{left,top},{left+639,top},{left,top+575},{left+639,top+575}})expect(pixel(d,w,pt.first,pt.second)==pastel,"nearest-neighbor image edges");
+ expect(pixel(d,w,1,400)==0x0a0e16,"centered default preserves aspect ratio");
+ click(d,w,340,20);click(d,w,340,118);click(d,w,760,38+2*32+11*32+16);expect(prefs()==std::pair<int,int>(1,11),"last palette persists");
+ std::this_thread::sleep_for(std::chrono::milliseconds(400));expect(pixel(d,w,550,400)==0,"inverted palette applied live");
+ click(d,w,22,20);click(d,w,25,88);std::this_thread::sleep_for(std::chrono::milliseconds(300));expect(pixel(d,w,550,400)==0,"palette survives reset");
+ click(d,w,340,20);click(d,w,340,89);expect(prefs()==std::pair<int,int>(0,11),"disabled boot mode retains palette");
+ click(d,w,340,20);click(d,w,340,118);expect(prefs()==std::pair<int,int>(0,11),"disabled palette cannot change selection");
+ click(d,w,22,20);click(d,w,24,182);std::cout<<"X11 title, palette gating, exclusivity, live palette, aspect ratio and resize PASS\n";XCloseDisplay(d);
 }

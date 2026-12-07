@@ -53,11 +53,12 @@ static void test_dmg_boot_registers(){
 static void test_dmg_dma_io(){
  auto*c=ciphergbc_create();std::vector<uint8_t> rom(32768);rom[0x100]=0xc3;rom[0x101]=0x80;rom[0x102]=0xff;
  check(ciphergbc_load_rom(c,rom.data(),rom.size())==0,"DMA monochrome load");
- const uint8_t code[]={0x3e,0xc0,0xe0,0x46,0x3e,0xe4,0xe0,0x47,0x3e,0x90,0xe0,0x4a,0x3e,0xa8,0xe0,0x4b,0xf0,0x47,0xe0,0xd0,0xfa,0x00,0xc0,0xe0,0xd1,0x76};
+ const uint8_t code[]={0x3e,0xc0,0xe0,0x46,0x3e,0xe4,0xe0,0x47,0x3e,0x90,0xe0,0x4a,0x3e,0xa8,0xe0,0x4b,0xf0,0x47,0xe0,0xd0,0xfa,0x00,0xd0,0xe0,0xd1,0x76};
  for(unsigned i=0;i<sizeof(code);++i)ciphergbc_debug_write(c,0xff80+i,code[i]);
- ciphergbc_debug_write(c,0xc000,0x65);ciphergbc_run_cycles(c,240);
+ for(unsigned i=0;i<160;++i)ciphergbc_debug_write(c,uint16_t(0xc000+i),0x65);
+ ciphergbc_debug_write(c,0xd000,0xab);ciphergbc_run_cycles(c,240);
  check(ciphergbc_debug_read(c,0xff47)==0xe4 && ciphergbc_debug_read(c,0xff4a)==0x90 && ciphergbc_debug_read(c,0xff4b)==0xa8,"LCD writes during OAM DMA");
- check(ciphergbc_debug_read(c,0xffd0)==0xe4,"LCD read during OAM DMA");check(ciphergbc_debug_read(c,0xffd1)==0xff,"source WRAM stays blocked");check(ciphergbc_debug_read(c,0xfe00)==0x65,"DMA still transfers");check(ciphergbc_invalid_opcodes(c)==0,"DMA routine has no invalid opcodes");ciphergbc_destroy(c);
+ check(ciphergbc_debug_read(c,0xffd0)==0xe4,"LCD read during OAM DMA");check(ciphergbc_debug_read(c,0xffd1)==0x65 && ciphergbc_debug_read(c,0xd000)==0xab,"contended WRAM read samples DMA source, not requested address");check(ciphergbc_debug_read(c,0xfe00)==0x65,"DMA still transfers");check(ciphergbc_invalid_opcodes(c)==0,"DMA routine has no invalid opcodes");ciphergbc_destroy(c);
 }
 int main(){
  test_dmg_boot_registers();test_dmg_dma_io();

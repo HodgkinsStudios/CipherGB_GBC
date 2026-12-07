@@ -44,10 +44,14 @@ int main(){
  check(get(c,0xfe00)==3 && get(c,0xfe9f)!=162,"normal speed OAM DMA partially transferred");
  ciphergbc_run_cycles(c,360);
  check(get(c,0xfe9f)==162,"normal speed OAM DMA completed");
- // The CGB source decoder rejects all E0-FF pages, not CPU echo/IO reads.
- set(c,0xff40,0);
+ // The CGB source decoder rejects all E0-FF pages. They still select
+ // the cartridge bus, so isolate the open-bus transfer from CPU writes
+ // or blocked opcode fetches by executing a loop in HRAM.
+ auto high_source_rom=rom();high_source_rom[0x100]=0xc3;high_source_rom[0x101]=0x80;high_source_rom[0x102]=0xff;
+ check(ciphergbc_load_rom(c,high_source_rom.data(),high_source_rom.size())==0,"load high source test");
+ set(c,0xff40,0);set(c,0xff80,0x18);set(c,0xff81,0xfe);ciphergbc_run_cycles(c,32);
  for(unsigned page=0xe0;page<=0xff;page++){
-  // Keep the CPU on a valid ROM loop and seed a non-FF OAM image.
+  // Keep the CPU on the independent HRAM bus and seed a non-FF OAM image.
   set(c,0xfe00,0x55);set(c,0xfe9f,0x77);
   set(c,0xff46,uint8_t(page));ciphergbc_run_cycles(c,680);
   for(unsigned i=0;i<160;i++)check(get(c,uint16_t(0xfe00+i))==0xff,"invalid DMA source reads high");

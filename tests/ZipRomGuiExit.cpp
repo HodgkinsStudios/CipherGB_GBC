@@ -35,6 +35,6 @@ int main(){
     if(!w){std::cerr<<"Game frontend not found\n";XCloseDisplay(d);return 3;}
     std::this_thread::sleep_for(std::chrono::milliseconds(120));
     click(d,w,24,18);std::this_thread::sleep_for(std::chrono::milliseconds(80));
-    click(d,w,26,121);std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    click(d,w,26,182);std::this_thread::sleep_for(std::chrono::milliseconds(50));
     XCloseDisplay(d);return 0;
 }

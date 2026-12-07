@@ -1,6 +1,8 @@
 // CipherGB — Created by Jacob Hodgkins
 // Standalone X11 integration test; runs against actual frontend in xvfb.
 #include <X11/Xlib.h>
+#include <X11/keysym.h>
+#include <fstream>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -50,32 +52,22 @@ void click(Display* d,Window w,int x,int y) {
     XFlush(d);
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
 }
-int main() {
-    Display* d=XOpenDisplay(nullptr);
-    if(!d) {std::cerr<<"No X11 DISPLAY\n";return 1;}
-    Window root=DefaultRootWindow(d);
-    Window main=wait_window(d,root,"CipherGB_GBC",true);
-    if(!main) {std::cerr<<"Main window missing\n";return 2;}
-    click(d,main,88,20); // Config
-    click(d,main,92,56); // Controller
-    Window settings=wait_window(d,root,"CipherGB_GBC",true,true);
-    if(!settings) {std::cerr<<"Controller window missing\n";return 3;}
-    click(d,settings,349,445); // Save
-    if(wait_window(d,root,"CipherGB_GBC",false,true)!=0 ||
-       find_window(d,root,"CipherGB_GBC",true)) {
-       std::cerr<<"Save did not close controller\n";return 4;
-    }
-    click(d,main,88,20); // Config again
-    click(d,main,92,56); // Controller again
-    settings=wait_window(d,root,"CipherGB_GBC",true,true);
-    if(!settings){std::cerr<<"Could not reopen controller\n";return 5;}
-    click(d,settings,530,445); // Return without save
-    if(find_window(d,root,"CipherGB_GBC",true)) {
-       std::cerr<<"Return did not close controller\n";return 6;
-    }
-    click(d,main,22,20); // File
-    click(d,main,26,121); // Exit
-    std::cout<<"CP04 GUI Save/Return controller modal smoke test: PASS\n";
-    XCloseDisplay(d);
-    return 0;
+void key(Display* d,Window w,KeySym sym){XEvent e{};e.xkey.type=KeyPress;e.xkey.display=d;e.xkey.window=w;e.xkey.root=DefaultRootWindow(d);e.xkey.same_screen=True;e.xkey.keycode=XKeysymToKeycode(d,sym);XSendEvent(d,w,False,KeyPressMask,&e);XFlush(d);std::this_thread::sleep_for(std::chrono::milliseconds(100));}
+std::pair<unsigned long,int> first_binding(bool gbc=false){std::ifstream f(std::string(getenv("XDG_CONFIG_HOME"))+(gbc?"/CipherGB_GBC/controls_gbc.cfg":"/CipherGB_GBC/controls.cfg"));std::string header;unsigned long k=999;int pad=-99;f>>header>>k>>pad;return {k,pad};}
+int main(){
+ Display* d=XOpenDisplay(nullptr);if(!d)return 1;Window root=DefaultRootWindow(d),w=wait_window(d,root,"CipherGB_GBC",true);if(!w)return 2;
+ click(d,w,220,20);click(d,w,220,55); // Configure / Controller Input
+ click(d,w,270,208);key(d,w,XK_q); // right key changed
+ click(d,w,805,208);key(d,w,XK_w); // GBC right key independent
+ click(d,w,700,650); // save
+ if(first_binding().first!=XK_q||first_binding(true).first!=XK_w){std::cerr<<"Save failed\n";return 3;}
+ click(d,w,220,20);click(d,w,220,55);click(d,w,270,208);click(d,w,400,650); // unassign
+ click(d,w,700,650);
+ if(first_binding().first!=0){std::cerr<<"Unassign failed\n";return 4;}
+ click(d,w,220,20);click(d,w,220,55);click(d,w,120,650);click(d,w,930,650); // reset defaults, then Return (discard)
+ if(first_binding().first!=0){std::cerr<<"Return unexpectedly saved\n";return 5;}
+ click(d,w,220,20);click(d,w,220,55);click(d,w,120,650);click(d,w,700,650);
+ if(first_binding().first!=XK_Right){std::cerr<<"Reset defaults failed\n";return 6;}
+ click(d,w,22,20);click(d,w,25,182);
+ std::cout<<"Controller inline remap / unassign / save / discard / reset PASS\n";XCloseDisplay(d);return 0;
 }

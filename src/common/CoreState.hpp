@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <memory>
 #include <string>
 #include "../gbc/ExtraMappers.hpp"
 namespace cipher {
@@ -58,9 +59,11 @@ public:
  int serial_external_edge(int incoming_bit);
  size_t audio_available() const { return (pcm_head_+kAudioBuffer-pcm_tail_)%kAudioBuffer; }
  size_t audio_read(int16_t* out,size_t max_samples);
+ void set_audio_mask(uint8_t mask){audio_mask_=mask&15;}
  static uint32_t audio_rate() { return kAudioRate; }
 private:
- std::vector<uint8_t> rom_,sram_;
+ std::shared_ptr<const std::vector<uint8_t>> rom_;
+ std::vector<uint8_t> sram_;
 #ifdef CIPHER_ENABLE_CGB
  Mbc7Device mbc7_;
 #endif
@@ -95,6 +98,7 @@ private:
   uint8_t waveform_step=0;
   uint16_t lfsr=0x7fff;
  };
+ uint8_t audio_mask_=15; // host mixer only, persists across reset
  std::array<Voice,4> voices_{};
  std::array<uint8_t,0x30> sound_{}; // FF10–FF3F; wave RAM stays after NR52 off
  std::array<int16_t,kAudioBuffer> pcm_{};
@@ -116,6 +120,10 @@ private:
  std::array<uint8_t,0x2000> cgb_vram_extra_{}; // bank 1: tile attrs + tile data
  std::array<uint8_t,64> cgb_bg_pal_{},cgb_obj_pal_{};
 #ifdef CIPHER_ENABLE_CGB
+ // The visible STAT mode changes before the CPU memory buses are released.
+ // Latch independent release deadlines at the transfer-to-HBlank edge.
+ int cgb_palette_release_dot_=0, cgb_oam_release_dot_=0;
+ bool cgb_palette_cpu_blocked() const;
  int dmg_compat_palette_=-1;
  void apply_dmg_compat_palette();
 #endif
@@ -144,6 +152,9 @@ private:
  const uint8_t& vram_pixel_byte(unsigned bank,unsigned offset) const;
 
  std::array<uint8_t,0xa0> oam_{};
+#ifdef CIPHER_ENABLE_CGB
+ std::array<uint8_t,0x60> extra_oam_{};
+#endif
  std::array<uint8_t,0x80> io_{};
  std::array<uint8_t,0x7f> hram_{};
  uint8_t ie_=0,mbc_=0,rom_bank_lo_=1,rom_bank_hi_=0,ram_bank_=0;
@@ -161,8 +172,15 @@ private:
  bool dmg_oam_dma_source_read_=false;
  bool dmg_oam_dma_cpu_write_pending_=false;
  uint8_t dmg_oam_dma_cpu_write_data_=0;
+#else
+ bool cgb_oam_dma_cpu_write_pending_=false;
+ uint8_t cgb_oam_dma_cpu_write_data_=0;
+ uint8_t cgb_dma_bank_pending_=0,cgb_dma_bank_value_=0;
 #endif
  int serial_countdown_=-1;
+#ifdef CIPHER_ENABLE_CGB
+ bool serial_clock_high_=false;
+#endif
 #ifndef CIPHER_ENABLE_CGB
  // The DMG serial oscillator runs freely, independent of SC transfer start.
  // Divisor: 512 CPU clocks per bit.  DIV writes do not realign this phase.
@@ -268,6 +286,10 @@ private:
  bool timer_input() const;
  void timer_falling_edge();
  bool dma_blocks_cpu(uint16_t address) const;
+#ifdef CIPHER_ENABLE_CGB
+ bool cgb_dma_uses_cartridge_bus() const;
+ uint16_t cgb_cpu_wram_address(uint16_t address) const;
+#endif
  void dma_tick();
  void rtc_second();
  uint8_t rtc_register(uint8_t index) const;

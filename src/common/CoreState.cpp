@@ -152,8 +152,8 @@ int Machine::load(const uint8_t* p,size_t n){
 #ifdef CIPHER_ENABLE_CGB
  if(mbc==7)ram=256;
 #endif
- std::vector<uint8_t> nextrom,nextram;
- try {nextrom.assign(p,p+n);nextram.resize(ram,0);}catch(...){return -4;}
+ std::shared_ptr<const std::vector<uint8_t>> nextrom;std::vector<uint8_t> nextram;
+ try {nextrom=std::make_shared<const std::vector<uint8_t>>(p,p+n);nextram.resize(ram,0);}catch(...){return -4;}
  CipherRomInfo info{};unsigned count=code_header?6:((cflag==0x80||cflag==0xc0)?11:16);
  for(unsigned i=0;i<count;i++){unsigned char c=header(0x134+i);if(!c)break;info.title[i]=c>=32&&c<=126?char(c):'_';}
  info.cartridge_type=cart;info.rom_size_code=explicit_cart?gbx.rom_code:(code_header?3:header(0x148));info.ram_size_code=explicit_cart?gbx.ram_code:(code_header?0:header(0x149));info.rom_bytes=uint32_t(n);info.ram_bytes=ram;
@@ -190,6 +190,9 @@ void Machine::reset(){
  dmg_wave_sample_latch_=0;
 #endif
  wram_.fill(0);vram_.fill(0);oam_.fill(0);io_.fill(0);hram_.fill(0);
+#ifdef CIPHER_ENABLE_CGB
+ extra_oam_.fill(0);
+#endif
  cgb_wram_extra_.fill(0);cgb_vram_extra_.fill(0);
  cgb_bg_pal_.fill(0xff);cgb_obj_pal_.fill(0xff);
  vram_bank_=0;wram_bank_=1;key0_=color_mode_?0:4;
@@ -215,13 +218,24 @@ void Machine::reset(){
  mbc7_.reset();
 #endif
  huc3_.reset();
- rumble_active_=false;div_counter_=0xabcc;tima_reload_=-1;tima_just_reloaded_=false;
+ rumble_active_=false;
+ // Boot-bypass divider phase: CGB uses a distinct native/compatibility
+ // handoff. Compatibility $2678 accounts for this interpreter's read
+ // sampling phase; real supplied boot ROMs start from zero below.
+ div_counter_=kColorBuild?(color_mode_?0x1ea0:0x2678):0xabcc;tima_reload_=-1;tima_just_reloaded_=false;
  dma_access_=false;oam_dma_active_=false;oam_dma_src_=0;oam_dma_pending_src_=0;oam_dma_offset_=0;oam_dma_phase_=0;oam_dma_start_delay_=0;
 #ifndef CIPHER_ENABLE_CGB
  dmg_oam_dma_end_hold_=false;dmg_oam_dma_source_read_=false;
  dmg_oam_dma_cpu_write_pending_=false;dmg_oam_dma_cpu_write_data_=0;
+#else
+ cgb_oam_dma_cpu_write_pending_=false;cgb_oam_dma_cpu_write_data_=0;
+ cgb_dma_bank_pending_=0;cgb_dma_bank_value_=0;
 #endif
- serial_countdown_=-1;serial_bits_=0;serial_shift_=0;serial_transmitted_=0;serial_input_high_=true;serial_output_high_=true;
+ serial_countdown_=-1;
+#ifdef CIPHER_ENABLE_CGB
+ serial_clock_high_=false;
+#endif
+ serial_bits_=0;serial_shift_=0;serial_transmitted_=0;serial_input_high_=true;serial_output_high_=true;
 #ifndef CIPHER_ENABLE_CGB
  // The boot-bypassed DMG CPU starts with DIV=$ABCC; its independent serial
  // clock has the same initial oscillator phase. An actual boot ROM starts
@@ -230,6 +244,9 @@ void Machine::reset(){
 #endif
 
  // Manual reset preserves battery-backed MBC3 clock contents; load() initializes a new clock.
+#ifdef CIPHER_ENABLE_CGB
+ cgb_palette_release_dot_=cgb_oam_release_dot_=0;
+#endif
  ppu_dot_=0;ppu_line_=0;window_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_transfer_start_=92;ppu_transfer_end_=252;ppu_stall_ticks_=0;ppu_stalled_sprites_=0;ppu_window_stalled_=false;ppu_window_used_=false;cgb_window_y_triggered_=false;
 #ifndef CIPHER_ENABLE_CGB
  dmg_last_obj_tile_=-1;dmg_obj_fetch_pending_=0;dmg_window_y_triggered_=false;dmg_first_lcd_scanline_=false;
@@ -242,7 +259,7 @@ void Machine::reset(){
  if(kColorBuild) {cpu_.a=0x11;cpu_.f=0x80;cpu_.b=0;cpu_.c=0;cpu_.d=0xff;cpu_.e=0x56;cpu_.h=0;cpu_.l=0x0d;}
  if(kColorBuild && loaded_ && !color_mode_ && !boot_installed_){
   // CGB boot ROM finishes in a different register state in DMG mode.
-  auto header=[&](uint16_t a){return rom_[mbc_==kSachen1?sachen_address(a):a];};
+  auto header=[&](uint16_t a){return (*rom_)[mbc_==kSachen1?sachen_address(a):a];};
   const bool nintendo=header(0x14b)==1 || (header(0x14b)==0x33 && header(0x144)==0x30 && header(0x145)==0x31);
   uint8_t sum=0;if(nintendo)for(unsigned i=0x134;i<=0x143;++i)sum+=header(i);
   cpu_.b=sum;cpu_.d=0;cpu_.e=8;cpu_.h=(sum==0x43||sum==0x58)?0x99:0;cpu_.l=(sum==0x43||sum==0x58)?0x1a:0x7c;
@@ -254,7 +271,7 @@ void Machine::reset(){
  if(loaded_ && mbc_==kSachen1 && !boot_mapped_){
   unsigned dst=0x10;
   for(uint16_t a=0x184;a<0x1b4;++a){
-   const uint8_t glyph=rom_[sachen_address(a)];
+   const uint8_t glyph=(*rom_)[sachen_address(a)];
    for(unsigned shift:{4u,0u}){
     const uint8_t nib=(glyph>>shift)&15;uint8_t expanded=0;
     for(unsigned bit=0;bit<4;++bit)if(nib&(1u<<bit))expanded|=uint8_t(3u<<(2*bit));
@@ -269,12 +286,20 @@ void Machine::reset(){
  sound_[6]=0x3f;sound_[9]=0xbf;sound_[0x0a]=0x7f;sound_[0x0b]=0xff;sound_[0x0c]=0x9f;
  sound_[0x0e]=0xbf;sound_[0x10]=0xff;sound_[0x13]=0xbf;
  sound_[0x14]=0x77;sound_[0x15]=0xf3;sound_[0x16]=0x80;
- voices_[0].on=true;voices_[0].volume=15;
+ // On CGB the boot tone's envelope has expired at handoff even though
+ // channel 1 remains enabled in NR52. Do not expose a fresh PCM pulse.
+ voices_[0].on=true;voices_[0].volume=kColorBuild?0:15;
 #ifdef CIPHER_ENABLE_CGB
  // Mainline CGB boot hands off in VBlank (LY=$90). Model its coarse
  // LCD phase when bypassing BIOS; exact sub-line/divider phase remains
  // unverified. A real BIOS must still execute from LCD-off power-on.
- if(!boot_mapped_){ppu_line_=144;ppu_dot_=0;io_[0x44]=144;io_[0x41]=0x81;}
+ if(!boot_mapped_){
+  ppu_line_=144;ppu_dot_=0;io_[0x44]=144;io_[0x41]=0x81;
+  // CGB boot ROM leaves neither joypad group selected; palette index
+  // registers remain accessible even after switching to compatibility mode.
+  io_[0]=0xff;io_[0x68]=0x88;io_[0x6a]=0x90;
+  io_[0x48]=io_[0x49]=0;
+ }
 #endif
  if(boot_mapped_){
   // Power-on register preset for executing a real user-supplied monochrome BIOS.
@@ -324,7 +349,7 @@ uint8_t Machine::rom_byte(uint32_t bank,uint16_t offset)const{
  if(!rom_banks_)return 0xff;
  bank=rom_banks_power_two_?(bank&rom_bank_mask_):(bank%rom_banks_);
  const size_t i=size_t(bank)*0x4000+offset;
- return i<rom_.size()?rom_[i]:0xff;
+ return rom_&&i<rom_->size()?(*rom_)[i]:0xff;
 }
 uint8_t& Machine::wram_byte(uint16_t a){
  const unsigned bank=(a&0x1000)?(color_mode_?wram_bank_:1u):0u;
@@ -357,6 +382,21 @@ uint8_t Machine::raw_joyp()const{
  }
  return v;
 }
+#ifdef CIPHER_ENABLE_CGB
+bool Machine::cgb_dma_uses_cartridge_bus() const {
+ // Invalid high source pages select the external bus, but no readable
+ // source device drives a byte. OAM therefore receives open bus (FF).
+ return oam_dma_src_<0x80 || (oam_dma_src_>=0xa0 && oam_dma_src_<0xc0) || oam_dma_src_>=0xe0;
+}
+uint16_t Machine::cgb_cpu_wram_address(uint16_t a) const {
+ // CGB-C: the CPU retains WRAM's low twelve address lines while the
+ // DMA cartridge address drives the fixed/switchable WRAM bank select.
+ // Applies equally to the echo range. VRAM-source DMA has its own bus.
+ if(oam_dma_active_ && !dma_access_ && cgb_dma_uses_cartridge_bus())
+  return uint16_t(0xc000 | ((oam_dma_src_&0x10)<<8) | (a&0xfff));
+ return a>=0xe000?uint16_t(a-0x2000):a;
+}
+#endif
 bool Machine::dma_blocks_cpu(uint16_t a) const {
 #ifndef CIPHER_ENABLE_CGB
  if(dmg_oam_dma_end_hold_ && a>=0xfe00 && a<0xfea0 && !dma_access_)return true;
@@ -379,20 +419,31 @@ bool Machine::dma_blocks_cpu(uint16_t a) const {
  const bool request_vram=a>=0x8000 && a<0xa000;
  if(a<0xfe00 && source_vram!=request_vram)return false;
 #else
- // The compatibility-mode CPU accesses internally decoded LCD/IO registers
- // during OAM DMA. The native CGB arbitration path still needs its own
- // bus/timing refinement (see CP018 diagnostics); keep it unchanged here.
+ // CGB has separate cartridge, VRAM, WRAM and internal I/O paths.
+ // OAM DMA owns the selected source bus and OAM, not every CPU address.
+ // Native I/O timing remains provisional: a blanket allowance caused
+ // regressions in late-sprite and bank-switch fixtures.
  if(!color_mode_ && a>=0xff00 && a<0xff80)return false;
- if(a>=0xff80 && a<0xffff)return false;
+ if(a>=0xff80)return false;
+ if(a>=0xfe00 && a<0xfea0)return true;
+ // Extra OAM SRAM shares the OAM CPU-access gate during DMA.
+ if(a>=0xfea0 && a<0xff00)return true;
+ // CPU-local joypad/timer/interrupt/audio I/O does not share the
+ // external DMA source bus. Video and bank control arbitration remains
+ // provisional until the PPU-side timing is resolved.
+ if(a>=0xff00 && a<0xff40)return false;
+ // VBK/SVBK are CPU-local control latches. Their effect on the
+ // DMA read path is delayed through the byte currently in flight.
+ if(a>=0xff00)return a!=0xff46 && a!=0xff4f && a!=0xff70;
+ // Invalid source pages leave WRAM and VRAM free, but the external bus remains selected.
+ if(cgb_dma_uses_cartridge_bus())return a<0x8000 || (a>=0xa000 && a<0xc000);
+ const auto bus=[](uint16_t address){
+  if(address>=0x8000 && address<0xa000)return 1;
+  if(address>=0xc000)return 2;
+  return 0;
+ };
+ return bus(a)==bus(uint16_t(oam_dma_src_)<<8);
 #endif
- // CGB OAM DMA owns the source bus; the other internal bus may be accessed.
- if(kColorBuild){
-  if(a>=0xfe00 && a<0xfea0)return true;
-  const bool source_cart=oam_dma_src_<0x80 || (oam_dma_src_>=0xa0 && oam_dma_src_<0xc0);
-  const bool request_cart=a<0x8000 || (a>=0xa000 && a<0xc000);
-  const bool request_internal=(a>=0x8000 && a<0xa000)||(a>=0xc000 && a<0xfe00);
-  if((source_cart && request_internal) || (!source_cart && request_cart))return false;
- }
  // FF46 is a dedicated DMA control latch: a running transfer may be
  // restarted from an HRAM routine even though normal I/O is blocked.
  if(a==0xff46)return false;
@@ -455,6 +506,19 @@ uint8_t Machine::read(uint16_t a)const{
    return read(source); // Always internal FF00..FF9F, so no recursion.
   }
 #endif
+#ifdef CIPHER_ENABLE_CGB
+  // At the CPU sampling edge, a contended cartridge/WRAM read sees
+  // the upcoming transfer byte. The CGB-C VRAM conflict samples zero.
+  // Earlier phases and invalid high source pages retain open bus.
+  if(a<0xfe00 && oam_dma_phase_==3 && oam_dma_src_<0xe0){
+   if(oam_dma_src_>=0x80 && oam_dma_src_<0xa0)return 0;
+   auto* m=const_cast<Machine*>(this);
+   const bool old_access=m->dma_access_;m->dma_access_=true;
+   const uint8_t data=read(uint16_t((uint16_t(oam_dma_src_)<<8)+oam_dma_offset_));
+   m->dma_access_=old_access;
+   return data;
+  }
+#endif
   return 0xff;
  }
 #ifndef CIPHER_ENABLE_CGB
@@ -466,15 +530,19 @@ uint8_t Machine::read(uint16_t a)const{
   const bool dmg_mode3_release_hold=dmg_boot_phase_active_ && dmg_stat_read_delay_ && dmg_stat_last_mode_==3 && (io_[0x41]&3)==0;
 #else
   const bool dmg_mode3_release_hold=false;
+  const bool cgb_oam_release_hold=(io_[0x41]&3)==0 && ppu_dot_<cgb_oam_release_dot_;
 #endif
   if(a>=0x8000&&a<0xa000&&((io_[0x41]&3)==3 || dmg_mode3_release_hold ||
        (!kColorBuild && (io_[0x41]&3)==2 && ppu_dot_>=79)))return 0xff;
   // DMG OAM reads stay blocked throughout mode 2, including its last four
   // dots, even though OAM writes have a distinct late-mode-2 unlock phase.
   // DMG OAM reads also see the final line-rollover dot as inaccessible.
-  // The CGB bus ownership path is unchanged.
+  // CGB OAM also retains a separate release edge after mode 3.
   if(a>=0xfe00&&a<0xfea0&&(
       ((io_[0x41]&3)>=2 && kColorBuild) ||
+#ifdef CIPHER_ENABLE_CGB
+      cgb_oam_release_hold ||
+#endif
       (!kColorBuild && (io_[0x41]&3)>=2) || dmg_mode3_release_hold ||
       (!kColorBuild && ppu_dot_==455 && ppu_line_<144)))return 0xff;
  }
@@ -538,8 +606,12 @@ uint8_t Machine::read(uint16_t a)const{
   i%=sram_.size();
   return sram_[i];
  }
+#ifdef CIPHER_ENABLE_CGB
+ if(a<0xfe00)return const_cast<Machine*>(this)->wram_byte(cgb_cpu_wram_address(a));
+#else
  if(a<0xe000)return const_cast<Machine*>(this)->wram_byte(a);
  if(a<0xfe00)return const_cast<Machine*>(this)->wram_byte(a-0x2000);
+#endif
  if(a<0xfea0)return oam_[a-0xfe00];
  if(a<0xff00){
 #ifndef CIPHER_ENABLE_CGB
@@ -547,7 +619,9 @@ uint8_t Machine::read(uint16_t a)const{
   // During DMA or modes 2/3 the bus is blocked; corruption is handled above.
   return ((io_[0x40]&0x80) && (io_[0x41]&3)>=2)?0xff:0;
 #else
-  return 0xff;
+  // CGB-C extra OAM: A3/A4 are not decoded. LCD access timing
+  // and other CGB revisions remain to be characterized.
+  return extra_oam_[(a&~0x18)-0xfea0];
 #endif
  }
  if(a==0xffff)return ie_;
@@ -559,7 +633,7 @@ uint8_t Machine::read(uint16_t a)const{
  if(kColorBuild){
   if(r==0x4c)return 0xff; // KEY0: boot ROM writes only
   if(r==0x4d)return color_mode_?uint8_t(0x7e|(double_speed_?0x80:0)|(speed_prepare_?1:0)):0xff;
-  if(r==0x4f)return color_mode_?uint8_t(0xfe|vram_bank_):0xff;
+  if(r==0x4f)return uint8_t(0xfe|vram_bank_);
   if(r>=0x51&&r<=0x54)return 0xff;
   if(r==0x55)return color_mode_?(hdma_remaining_?uint8_t((hdma_remaining_-1)&0x7f):uint8_t(io_[0x55])):0xff;
   if(r==0x56){
@@ -569,21 +643,26 @@ uint8_t Machine::read(uint16_t a)const{
    const bool detect=(infrared_&0xc0)==0xc0 && infrared_sampled_light_;
    return uint8_t(0x3c|infrared_|(detect?0:2));
   }
-  if(r==0x68||r==0x6a)return color_mode_?uint8_t(io_[r]|0x40):0xff;
+  if(r==0x68||r==0x6a)return uint8_t(io_[r]|0x40);
   if(r==0x69||r==0x6b){
    if(!color_mode_)return 0xff;
+#ifdef CIPHER_ENABLE_CGB
+   if(cgb_palette_cpu_blocked())return 0xff;
+#else
    if((io_[0x40]&0x80) && (io_[0x41]&3)==3)return 0xff;
+#endif
    const uint8_t index=io_[r-1]&63;
    return (r==0x69?cgb_bg_pal_:cgb_obj_pal_)[index];
   }
   if(r==0x6c)return color_mode_?uint8_t(0xfe|obj_priority_):0xff;
   if(r==0x70)return color_mode_?uint8_t(0xf8|(io_[0x70]&7)):0xff;
-  if(r>=0x72 && r<=0x74)return color_mode_?io_[r]:0xff;
+  if(r==0x72 || r==0x73)return io_[r];
+  if(r==0x74)return color_mode_?io_[r]:0xff;
   if(r==0x75)return uint8_t(0x8f|(io_[0x75]&0x70));
   // CGB read-only PCM monitor: low/high nibbles are the instantaneous
   // digital outputs of APU channels 1/2 and 3/4 respectively.
-  if(r==0x76)return color_mode_?uint8_t(apu_pcm(0)|(apu_pcm(1)<<4)):0xff;
-  if(r==0x77)return color_mode_?uint8_t(apu_pcm(2)|(apu_pcm(3)<<4)):0xff;
+  if(r==0x76)return uint8_t(apu_pcm(0)|(apu_pcm(1)<<4));
+  if(r==0x77)return uint8_t(apu_pcm(2)|(apu_pcm(3)<<4));
  }
  if(r>=0x4c&&r<=0x7f)return 0xff;
  if(r>=0x10&&r<=0x3f)return apu_read(r);
@@ -621,6 +700,14 @@ void Machine::write(uint16_t a,uint8_t v){
    dmg_oam_dma_cpu_write_pending_=true;
    dmg_oam_dma_cpu_write_data_=v;
   }
+#else
+  // CGB-C: cartridge and VRAM contention can corrupt the OAM byte,
+  // without writing the requested CPU address. WRAM remains driven by
+  // its DMA read path; keep its existing no-write behavior.
+  if(oam_dma_phase_==3 && a<0xfe00 && (oam_dma_src_<0xc0 || oam_dma_src_>=0xe0)){
+   cgb_oam_dma_cpu_write_pending_=true;
+   cgb_oam_dma_cpu_write_data_=v;
+  }
 #endif
   return;
  }
@@ -632,10 +719,15 @@ void Machine::write(uint16_t a,uint8_t v){
   const bool dmg_mode3_release_hold=dmg_boot_phase_active_ && dmg_stat_read_delay_ && dmg_stat_last_mode_==3 && (io_[0x41]&3)==0;
 #else
   const bool dmg_mode3_release_hold=false;
+  const bool cgb_oam_release_hold=(io_[0x41]&3)==0 && ppu_dot_<cgb_oam_release_dot_;
 #endif
   if(a>=0x8000&&a<0xa000&&((io_[0x41]&3)==3 || dmg_mode3_release_hold))return;
   // The same late-mode-2 OAM bus opening applies to CPU writes.
-  if(a>=0xfe00&&a<0xfea0&&((io_[0x41]&3)>=2 || dmg_mode3_release_hold) &&
+  if(a>=0xfe00&&a<0xfea0&&((io_[0x41]&3)>=2 || dmg_mode3_release_hold
+#ifdef CIPHER_ENABLE_CGB
+      || cgb_oam_release_hold
+#endif
+      ) &&
      !(!kColorBuild && (io_[0x41]&3)==2 && ppu_dot_>=76))return;
  }
  if(a<0x8000){
@@ -709,10 +801,19 @@ void Machine::write(uint16_t a,uint8_t v){
     size_t i=size_t(bank)*0x2000+a-0xa000;
     sram_[i%sram_.size()]=v;
    }return;}
+#ifdef CIPHER_ENABLE_CGB
+ if(a<0xfe00){wram_byte(cgb_cpu_wram_address(a))=v;return;}
+#else
  if(a<0xe000){wram_byte(a)=v;return;}
  if(a<0xfe00){wram_byte(a-0x2000)=v;return;}
+#endif
  if(a<0xfea0){oam_[a-0xfe00]=v;return;}
- if(a<0xff00)return;
+ if(a<0xff00){
+#ifdef CIPHER_ENABLE_CGB
+  extra_oam_[(a&~0x18)-0xfea0]=v;
+#endif
+  return;
+ }
  if(a==0xffff){ie_=v;return;}
  if(a>=0xff80){hram_[a-0xff80]=v;return;}
  uint8_t r=a-0xff00;
@@ -720,7 +821,11 @@ void Machine::write(uint16_t a,uint8_t v){
  if(kColorBuild){
   if(r==0x4c){if(!key0_locked_){key0_=v;color_mode_=(v&4)==0;obj_priority_=color_mode_?0:1;}return;}
   if(r==0x4d){if(color_mode_)speed_prepare_=(v&1)!=0;return;}
-  if(r==0x4f){if(color_mode_)vram_bank_=v&1;return;}
+  if(r==0x4f){if(color_mode_){
+#ifdef CIPHER_ENABLE_CGB
+ if(oam_dma_active_&&!dma_access_){cgb_dma_bank_pending_=1;cgb_dma_bank_value_=v;return;}
+#endif
+ vram_bank_=v&1;}return;}
   if(r==0x50){if(v){boot_mapped_=false;key0_locked_=true;
 #ifdef CIPHER_ENABLE_CGB
    if(dmg_compat_palette_>=0 && !color_mode_)apply_dmg_compat_palette();
@@ -728,8 +833,9 @@ void Machine::write(uint16_t a,uint8_t v){
   }io_[r]=v;return;}
   if(r==0x51){if(color_mode_)hdma_source_=(hdma_source_&0x00f0)|(uint16_t(v)<<8);return;}
   if(r==0x52){if(color_mode_)hdma_source_=(hdma_source_&0xff00)|(v&0xf0);return;}
-  if(r==0x53){if(color_mode_)hdma_destination_=uint16_t(0x8000|((uint16_t(v)&0x1f)<<8)|(hdma_destination_&0xf0));return;}
-  if(r==0x54){if(color_mode_)hdma_destination_=uint16_t(0x8000|(hdma_destination_&0x1f00)|(v&0xf0));return;}
+  // Retain all destination counter bits; only the VRAM bus masks them.
+  if(r==0x53){if(color_mode_)hdma_destination_=uint16_t((uint16_t(v)<<8)|(hdma_destination_&0xf0));return;}
+  if(r==0x54){if(color_mode_)hdma_destination_=uint16_t((hdma_destination_&0xff00)|(v&0xf0));return;}
   if(r==0x55){
    if(!color_mode_)return;
    if(hdma_hblank_ && hdma_remaining_){
@@ -745,22 +851,37 @@ void Machine::write(uint16_t a,uint8_t v){
    hdma_cancel_requested_=false;
    hdma_hblank_=(v&0x80)!=0 && (io_[0x40]&0x80);
    io_[0x55]=uint8_t((hdma_remaining_-1)&0x7f);
-   if(!hdma_hblank_)hdma_block();
+   if(!hdma_hblank_){
+    hdma_block();
+    // Initial GDMA command costs one additional CPU machine cycle.
+    // The 32-dot data burst remains independently clocked; chained
+    // blocks do not repay the initial command overhead.
+    if(kColorBuild)hdma_cpu_stall_+=4;
+   }
    return;
   }
   if(r==0x56){if(color_mode_)infrared_=v&0xc1;return;}
-  if(r==0x68||r==0x6a){if(color_mode_)io_[r]=v&0xbf;return;}
+  if(r==0x68||r==0x6a){io_[r]=v&0xbf;return;}
   if(r==0x69||r==0x6b){
    if(!color_mode_)return;
    const uint8_t index=io_[r-1]&63;
+#ifdef CIPHER_ENABLE_CGB
+   if(!cgb_palette_cpu_blocked())
+#else
    if(!((io_[0x40]&0x80)&&((io_[0x41]&3)==3)))
+#endif
     (r==0x69?cgb_bg_pal_:cgb_obj_pal_)[index]=v;
    if(io_[r-1]&0x80)io_[r-1]=uint8_t(0x80|((index+1)&63));
    return;
   }
   if(r==0x6c){if(color_mode_ && !key0_locked_)obj_priority_=v&1;return;}
-  if(r==0x70){if(color_mode_){io_[r]=v&7;wram_bank_=(v&7)?(v&7):1;}return;}
-  if(r>=0x72 && r<=0x74){if(color_mode_)io_[r]=v;return;}
+  if(r==0x70){if(color_mode_){
+#ifdef CIPHER_ENABLE_CGB
+ if(oam_dma_active_&&!dma_access_){cgb_dma_bank_pending_=2;cgb_dma_bank_value_=v;return;}
+#endif
+ io_[r]=v&7;wram_bank_=(v&7)?(v&7):1;}return;}
+  if(r==0x72 || r==0x73){io_[r]=v;return;}
+  if(r==0x74){if(color_mode_)io_[r]=v;return;}
   if(r==0x75){io_[r]=v&0x70;return;}
  }
  if((r>=0x4c&&r<=0x7f)&&r!=0x50)return;
@@ -793,6 +914,9 @@ void Machine::write(uint16_t a,uint8_t v){
   // CGB SC.1 selects the 262144 Hz internal serial clock (16 CPU T-cycles
   // per bit); monochrome hardware does not expose this selection bit.
   io_[r]=v&(color_mode_?0x83:0x81);
+#ifdef CIPHER_ENABLE_CGB
+  serial_clock_high_=false;
+#endif
   if(v&0x80){
    serial_transmitted_=io_[0x01];serial_shift_=io_[0x01];serial_bits_=0;
    serial_output_high_=(serial_shift_&0x80)!=0;
@@ -819,6 +943,7 @@ void Machine::write(uint16_t a,uint8_t v){
    if(!hdma_bytes_in_block_)hdma_block();
   }
 #ifdef CIPHER_ENABLE_CGB
+  if(was!=bool(v&0x80))cgb_palette_release_dot_=cgb_oam_release_dot_=0;
   // Preserve the complete CP28 CGB LCD power-transition path verbatim.
   if(was&&!(v&0x80)){ppu_dot_=0;ppu_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_window_used_=false;cgb_window_y_triggered_=false;ppu_invalidate_cgb_fetch();io_[0x44]=0;io_[0x41]&=0xfc;window_line_=0;stat_line_=false;screen_.fill(0xffffffffu);}else if(!was&&(v&0x80)){ppu_dot_=0;ppu_line_=0;ppu_pixel_x_=0;ppu_sprite_count_=0;ppu_window_used_=false;cgb_window_y_triggered_=false;ppu_invalidate_cgb_fetch();io_[0x44]=0;io_[0x41]=(io_[0x41]&0xfc)|2;update_stat();}return;
 #else
@@ -893,6 +1018,14 @@ void Machine::write(uint16_t a,uint8_t v){
 }
 void Machine::request_interrupt(uint8_t bit){io_[0x0f]|=uint8_t(1u<<bit);}
 uint8_t Machine::debug_read(uint16_t a)const{auto* m=const_cast<Machine*>(this);bool previous=m->dma_access_;m->dma_access_=true;uint8_t result=read(a);m->dma_access_=previous;return result;}
+#ifdef CIPHER_ENABLE_CGB
+bool Machine::cgb_palette_cpu_blocked() const {
+ if(!(io_[0x40]&0x80))return false;
+ const unsigned mode=io_[0x41]&3;
+ // Palette RAM retains its own lock after STAT reports mode 0.
+ return mode==3 || (mode==0 && ppu_dot_<cgb_palette_release_dot_);
+}
+#endif
 void Machine::debug_write(uint16_t a,uint8_t v){bool previous=dma_access_;dma_access_=true;write(a,v);dma_access_=previous;}
 void Machine::debug_cpu(CipherCpuRegisters& r)const{r={cpu_.pc,cpu_.sp,cpu_.a,cpu_.f,cpu_.b,cpu_.c,cpu_.d,cpu_.e,cpu_.h,cpu_.l,uint8_t(cpu_.ime),uint8_t(cpu_.halted),cycles_};}
 bool Machine::timer_input() const {
@@ -904,6 +1037,13 @@ bool Machine::timer_input() const {
 void Machine::divider_reset(){
  const bool old_timer=timer_input();
  const bool old_apu=(div_counter_&(double_speed_?0x2000:0x1000))!=0;
+ #ifdef CIPHER_ENABLE_CGB
+ const unsigned serial_mask=color_mode_&&(io_[2]&2)?4:128;
+ if(div_counter_&serial_mask){
+  serial_clock_high_=!serial_clock_high_;
+  if(!serial_clock_high_ && (io_[2]&0x81)==0x81)serial_shift_bit(serial_input_high_);
+ }
+#endif
  div_counter_=0;io_[4]=0;
  if(old_timer&&!timer_input())timer_falling_edge();
  if(old_apu)apu_sequence_step();
@@ -974,10 +1114,10 @@ void Machine::serial_tick(){
  if(dmg_serial_phase_==0 && (io_[2]&0x81)==0x81)
   serial_shift_bit(serial_input_high_);
 #else
- if(serial_countdown_<0 || --serial_countdown_>0)return;
- serial_shift_bit(serial_input_high_);
- if(serial_countdown_>=0)
-  serial_countdown_=color_mode_&&(io_[2]&2)?16:512;
+ const unsigned half=color_mode_&&(io_[2]&2)?8:256;
+ if(div_counter_&(half-1))return;
+ serial_clock_high_=!serial_clock_high_;
+ if(!serial_clock_high_ && (io_[2]&0x81)==0x81)serial_shift_bit(serial_input_high_);
 #endif
 }
 void Machine::dma_tick(){
@@ -1001,7 +1141,16 @@ void Machine::dma_tick(){
 #endif
 #ifdef CIPHER_ENABLE_CGB
   // CGB OAM DMA cannot source echo RAM, OAM or I/O pages.
-  oam_[oam_dma_offset_]=from>=0xe000?0xff:read(from);
+  uint8_t data=from>=0xe000?0xff:read(from);
+  if(cgb_oam_dma_cpu_write_pending_){
+   data=(oam_dma_src_>=0x80 && oam_dma_src_<0xa0)?0:cgb_oam_dma_cpu_write_data_;
+   cgb_oam_dma_cpu_write_pending_=false;
+  }
+  oam_[oam_dma_offset_]=data;
+  // Bank selection changes after the current DMA byte is sampled.
+  if(cgb_dma_bank_pending_==1)vram_bank_=cgb_dma_bank_value_&1;
+  if(cgb_dma_bank_pending_==2){io_[0x70]=cgb_dma_bank_value_&7;wram_bank_=(cgb_dma_bank_value_&7)?(cgb_dma_bank_value_&7):1;}
+  cgb_dma_bank_pending_=0;
 #else
   dmg_oam_dma_source_read_=true;
   uint8_t data=read(from);
@@ -1025,6 +1174,8 @@ void Machine::dma_tick(){
  if(start_pending && --oam_dma_start_delay_==0){
   #ifndef CIPHER_ENABLE_CGB
   dmg_oam_dma_cpu_write_pending_=false;
+#else
+  cgb_oam_dma_cpu_write_pending_=false;
 #endif
   oam_dma_src_=oam_dma_pending_src_;
   oam_dma_offset_=0;
@@ -1125,16 +1276,19 @@ void Machine::hdma_dot_tick(){
  for(unsigned i=0;i<2;i++){
   const uint16_t a=hdma_source_;
   const bool prior=dma_access_;dma_access_=true;
-  const uint8_t byte=(a>=0x8000 && a<0xa000)?0xff:read(a);
+  // OAM and CPU-local I/O/HRAM cannot drive the VRAM DMA source bus.
+  const uint8_t byte=((a>=0x8000 && a<0xa000) || (kColorBuild && a>=0xfe00))?0xff:read(a);
   dma_access_=prior;
   (vram_bank_?cgb_vram_extra_:vram_)[hdma_destination_&0x1fff]=byte;
   hdma_source_=uint16_t(hdma_source_+1);
-  hdma_destination_=uint16_t(0x8000|((hdma_destination_+1)&0x1fff));
+  hdma_destination_=kColorBuild ? uint16_t(hdma_destination_+1) : uint16_t(0x8000|((hdma_destination_+1)&0x1fff));
  }
  hdma_bytes_in_block_-=2;
  if(!hdma_bytes_in_block_){
   if(hdma_remaining_)--hdma_remaining_;
-  if(hdma_cancel_requested_){
+  // The full 16-bit counter overflows independently of the physical
+  // VRAM address, ending the transfer with the remaining count latched.
+  if((kColorBuild && hdma_destination_==0) || hdma_cancel_requested_){
    io_[0x55]=hdma_remaining_?uint8_t(0x80|((hdma_remaining_-1)&0x7f)):0xff;
    hdma_remaining_=0;hdma_hblank_=false;hdma_cancel_requested_=false;
   }else{

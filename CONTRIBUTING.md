@@ -1,6 +1,6 @@
 # Contributing to CipherGB_GBC
 
-Thank you for helping improve DMG and CGB emulation. **v0.3 remains experimental.** Changes should be model-correct and backed by independent, reproducible tests, not game-specific workarounds.
+Thank you for helping improve DMG and CGB emulation. **v0.3.1 remains experimental.** Changes should be model-correct and backed by independent, reproducible tests, not game-specific workarounds.
 
 ## Report an issue
 

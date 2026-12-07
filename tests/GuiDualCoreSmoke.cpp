@@ -38,17 +38,17 @@ int main(){
  Window w=0;for(int i=0;i<70&&!w;++i){w=find(d,DefaultRootWindow(d));std::this_thread::sleep_for(std::chrono::milliseconds(50));}
  if(!w)return 2;
  unsigned long gb=pixel(d,w);
- click(d,w,88,20);click(d,w,100,89); // Config checkbox
+ click(d,w,340,20);click(d,w,340,89); // Config checkbox
  unsigned long unchanged=pixel(d,w);
  if(unchanged!=gb){std::cerr<<"Changed core before reset!\n";return 3;}
  click(d,w,22,20);click(d,w,25,87); // File / Reset
  unsigned long gbc=pixel(d,w);
  if(gbc==gb){std::cerr<<"Reset did not switch core (pixel="<<std::hex<<gb<<")\n";return 4;}
- click(d,w,88,20);click(d,w,100,89);
+ click(d,w,340,20);click(d,w,340,89);
  click(d,w,22,20);click(d,w,25,87);
  unsigned long gb2=pixel(d,w);
  if(gb2!=gb){std::cerr<<"Reset did not switch back ("<<std::hex<<gb2<<" != "<<gb<<")\n";return 5;}
- click(d,w,22,20);click(d,w,25,121); // Exit
+ click(d,w,22,20);click(d,w,25,182); // Exit
  std::cout<<"GB -> GBC -> GB core switching GUI PASS ("<<std::hex<<gb<<" -> "<<gbc<<" -> "<<gb2<<")\n";
  XCloseDisplay(d);
 }

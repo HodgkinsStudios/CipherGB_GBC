@@ -1,0 +1,57 @@
+name: v0.3.1 Linux x64 prerelease
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/v031-linux-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v031-linux-prerelease
+  cancel-in-progress: false
+jobs:
+  linux-x64-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake libx11-dev zlib1g-dev xvfb xauth unzip python3 libsdl2-2.0-0
+      - name: Audit accuracy and compatibility documentation
+        run: python3 scripts/audit-release-docs.py
+      - name: Build release candidate
+        run: |
+          cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=ON -DCIPHER_BUILD_TESTS=ON
+          cmake --build build/release --parallel 2
+      - name: Verify candidate
+        run: |
+          xvfb-run -a ctest --test-dir build/release --output-on-failure --no-tests=error
+          bash scripts/smoke_cp32_gui.sh
+      - name: Package verified candidate
+        run: |
+          bash scripts/package-linux-release.sh
+          cd dist
+          sha256sum -c CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256
+      - name: Publish v0.3.1 prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin refs/tags/v0.3.1; then
+            echo 'Tag v0.3.1 already exists; refusing to overwrite.' >&2
+            exit 1
+          else
+            rc=$?
+            [[ "$rc" == 2 ]]
+          fi
+          gh release create v0.3.1 \
+            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip \
+            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256 \
+            --target "$GITHUB_SHA" --prerelease \
+            --title 'CipherGB_GBC v0.3.1 (Linux x64)' \
+            --notes-file docs/RELEASE_NOTES_v0.3.1.md

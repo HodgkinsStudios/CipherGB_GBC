@@ -501,8 +501,15 @@ void Machine::ppu_tick(){
          const auto& obj=ppu_sprites_[unsigned(obj_index)];
          // Each OBJ costs six dots for its tile transfer plus up to five
          // for background-tile alignment. OAM X=0 has an 11-dot penalty.
+#ifdef CIPHER_ENABLE_CGB
+         // Off-left objects meet the LCD at x=0, but their fetch phase
+         // comes from their physical (unclipped) horizontal coordinate.
+         const unsigned sx=cgb_fifo_window_?unsigned(obj.x+7-int(io_[0x4b])):
+           unsigned(obj.x+int(io_[0x43]));
+#else
          const unsigned sx=cgb_fifo_window_?unsigned(x+7-int(io_[0x4b])):
            unsigned(x+int(io_[0x43]));
+#endif
          cgb_obj_fetch_ticks_=obj.x==-8?11:6+std::min(5,std::max(0,6-int(sx&7)));
         }else ppu_render_pixel(ppu_line_,ppu_pixel_x_++);
        }
@@ -630,6 +637,16 @@ void Machine::ppu_tick(){
   if((io_[0x41]&3)==3 && (color_mode_ ? (ppu_dot_>=252 && ppu_pixel_x_>=160)
                   : (ppu_dot_>=ppu_transfer_end_ && ppu_pixel_x_>=160 &&
                      (!dmg_wait_for_tail)))){
+#ifdef CIPHER_ENABLE_CGB
+   // Independent CPU-access release edges, measured against the existing
+   // PPU transfer-end phase. One CPU M-cycle for OAM; two for palette RAM.
+   // These are provisional CGB-C timing offsets, not extra rendering dots.
+   // The native CGB pixel pipeline ends at a different phase than
+   // the legacy monochrome compatibility path. Keep compatibility
+   // arbitration unchanged until its own bus edge is measured.
+   cgb_oam_release_dot_=color_mode_ ? ppu_dot_+(double_speed_?2:4) : 0;
+   cgb_palette_release_dot_=ppu_dot_+(double_speed_?4:8);
+#endif
    if(ppu_window_used_)++window_line_;
    io_[0x41]&=0xfc;
    update_stat();
@@ -638,6 +655,9 @@ void Machine::ppu_tick(){
  }
  if(ppu_dot_>=456){
   ppu_dot_=0;
+#ifdef CIPHER_ENABLE_CGB
+  cgb_palette_release_dot_=cgb_oam_release_dot_=0;
+#endif
   ppu_line_=(ppu_line_+1)%154;
   io_[0x44]=uint8_t(ppu_line_);
 #ifndef CIPHER_ENABLE_CGB

@@ -1,5 +1,6 @@
-// CipherGB_GBC v0.3 — Created by Jacob Hodgkins
+// CipherGB_GBC v0.3.1 — Created by Jacob Hodgkins
 #include "cipher_core_api.h"
+#include "cipher_version.h"
 #include "cipher_gbc_core_api.h"
 #include <filesystem>
 #include "Controls.hpp"
@@ -9,8 +10,15 @@
 #include "AudioOutput.hpp"
 #include "FrontendOptions.hpp"
 #include "CartridgeOptions.hpp"
+#include "DesktopStyle.hpp"
+#include "Capture.hpp"
+#include "NativeChooser.hpp"
+#include "LogoData.hpp"
+#include <zlib.h>
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/XKBlib.h>
 #include <cstdlib>
 #include <X11/keysym.h>
 #include <algorithm>
@@ -27,10 +35,23 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <deque>
 
 namespace {
 using Clock = std::chrono::steady_clock;
-constexpr uint32_t kMenuH=38;
+constexpr int kMenuH=38,kStatusH=30,kItemH=32;
+using cipher::desktop::Rect; using cipher::desktop::Painter;namespace fs=std::filesystem;
+enum Command {Open=1,Reset,Quit,LoadDmgBios,LoadCgbBios,Controller=20,Full,Stretch,Windowed,Pause,Mute,SpeedGroup,Speed100,Speed50,Speed25,AutoDevice,KeyboardDevice,Record=50,Shot,StopRecord,RecordToast,RecordTimer,CustomVideo,DefaultVideo,About,Back,ResetBindings,Unassign,SaveBindings,BootGB,PaletteGroup,Palette0=100,Menu0=200,AudioGroup=400,Audio0=410,Binding0=500};
+enum class Panel {Game,Controller,About};
+struct Hit{Rect r;int command;};struct Menu{std::string label;std::vector<std::pair<int,std::string>> items;};
+const std::vector<Menu> menus={
+ {"File",{{Open,"Load Rom"},{Reset,"Reset"},{LoadDmgBios,"Load GB BIOS"},{LoadCgbBios,"Load GBC BIOS"},{Quit,"Quit"}}},
+ {"Input",{{AutoDevice,"Device: Auto / Gamepad"},{KeyboardDevice,"Device: Keyboard"}}},
+ {"Configure",{{Controller,"Controller Input"},{Full,"Full Screen"},{Stretch,"Full Screen (Stretched)"},{Windowed,"Windowed"},{SpeedGroup,"Emulator Speed"}}},
+ {"System",{{Pause,"Pause Emulation"},{BootGB,"Boot GB Rom in GBC"},{PaletteGroup,"GBC Palette"}}},
+ {"Record",{{Record,"Record"},{Shot,"Screenshot"},{StopRecord,"Stop Recording"},{RecordToast,"Record With Toast"},{RecordTimer,"Record With Timer"},{CustomVideo,"Configure Output Location"},{DefaultVideo,"Set Default Output Location"}}},
+ {"Audio",{{Mute,"Mute"},{AudioGroup,"Channel Audio"}}},{"Help",{{About,"About"}}}};
+
 // 70224 DMG t-cycles per video frame at 4,194,304 Hz (59.7275 FPS).
 constexpr auto kFramePeriod=std::chrono::nanoseconds((70224LL*1000000000LL)/4194304LL);
 struct Api {
@@ -49,23 +70,26 @@ struct Api {
     void (*rtc_catch_up)(CipherCore*,uint64_t);
     size_t (*audio_available)(const CipherCore*);
     size_t (*audio_read)(CipherCore*,int16_t*,size_t);
+    void (*audio_mask)(CipherCore*,uint8_t);
+    CipherCore* (*clone)(const CipherCore*);
+    uint64_t (*frame_count)(const CipherCore*);
     const char* model;
 };
 const Api gb{ciphergb_create,ciphergb_destroy,ciphergb_load_rom,ciphergb_set_boot_rom,ciphergb_reset,
     ciphergb_set_buttons,ciphergb_run_frame,ciphergb_framebuffer,ciphergb_rom_info,
     ciphergb_battery_size,ciphergb_export_battery,ciphergb_import_battery,ciphergb_rtc_catch_up_since,
-    ciphergb_audio_available,ciphergb_audio_read,"GB"};
+    ciphergb_audio_available,ciphergb_audio_read,ciphergb_set_audio_mask,ciphergb_clone,ciphergb_frame_count,"GB"};
 const Api gbc{ciphergbc_create,ciphergbc_destroy,ciphergbc_load_rom,ciphergbc_set_boot_rom,ciphergbc_reset,
     ciphergbc_set_buttons,ciphergbc_run_frame,ciphergbc_framebuffer,ciphergbc_rom_info,
     ciphergbc_battery_size,ciphergbc_export_battery,ciphergbc_import_battery,ciphergbc_rtc_catch_up_since,
-    ciphergbc_audio_available,ciphergbc_audio_read,"GBC"};
+    ciphergbc_audio_available,ciphergbc_audio_read,ciphergbc_set_audio_mask,ciphergbc_clone,ciphergbc_frame_count,"GBC"};
 class App {
 public:
     int run(const cipher::frontend::LaunchOptions& launch);
 private:
     Display* d_ = nullptr;
     int screen_ = 0;
-    Window main_=0, config_=0;
+    Window main_=0;
     Atom wm_close_=None;
     GC gc_{};
     Pixmap backbuffer_=0;
@@ -73,26 +97,45 @@ private:
     XImage* image_=nullptr;
     unsigned image_w_=0,image_h_=0;
     std::vector<int> image_x_map_;
-    XFontStruct* font_=nullptr;
-    unsigned main_w_=760, main_h_=630;
+    unsigned main_w_=1100, main_h_=720;
     const Api* api_=nullptr;
     CipherCore* core_=nullptr;
     std::string rom_title_,rom_path_;
-    std::string status_="Ready - File > Open GB/GBC ROM";
+    std::string status_="Ready - File > Load Rom";
     std::vector<uint8_t> rom_bytes_;
     cipher::frontend::Options options_=cipher::frontend::load_options();
     bool boot_gb_in_gbc_=options_.boot_gb_in_gbc;
     unsigned palette_index_=options_.palette;
-    bool palette_submenu_=false;
-    cipher::ControlSettings controls_=cipher::ControlSettings::load();
+    int submenu_=0,display_mode_=0,mouse_x_=-1,mouse_y_=-1;
+    int window_x_=100,window_y_=100;unsigned window_w_=1100,window_h_=720;
+    bool paused_=false,focused_=true,show_menus_=false,had_wm_=false;
+    Panel panel_=Panel::Game;std::vector<Hit> hits_;size_t menu_hit_start_=0;
+    std::array<cipher::ControlSettings,2> working_{};cipher::desktop::NativeChooser chooser_;
+    cipher::capture::AviWriter avi_;fs::path recording_path_;Clock::time_point record_start_=Clock::now(),notice_until_{};
+    std::string notice_;std::vector<uint32_t> logo_pixels_;
+    void toast(std::string text);void set_panel(Panel);void dispatch(int);void set_display(int);void draw_panel(Painter&);void draw_menus(Painter&);
+    void change_boot_rom(bool cgb);std::string choose_path(const char* title,bool folder,const std::vector<const char*>& patterns);
+    void capture_screen();void start_record();void stop_record();fs::path output_path(bool video);
+    bool checked(int) const;bool enabled(int) const;bool active() const{return core_&&panel_==Panel::Game&&!paused_&&!menu_&&focused_;}
+    std::vector<std::pair<int,std::string>> subitems(int) const;
+
+    std::array<cipher::ControlSettings,2> controls_{cipher::ControlSettings::load(false),cipher::ControlSettings::load(true)};
+    unsigned profile() const{return api_==&gbc?1:0;}
+    unsigned& audio_mask(){return profile()?options_.gbc_audio:options_.gb_audio;}
+    unsigned audio_mask()const{return profile()?options_.gbc_audio:options_.gb_audio;}
+    std::deque<CipherCore*> history_;unsigned history_phase_=0;bool rewinding_=false;
+    void clear_history();void remember();void rewind_step();
+    bool action_down(int i) const;
     cipher::Gamepad pad_;
     cipher::AudioOutput sound_;
-    std::set<unsigned long> pressed_;
+    std::set<unsigned long> pressed_, held_shortcuts_;
+    int running_speed_=100; unsigned audio_phase_=0;
+    bool bound_key(unsigned long k) const{return std::find(controls_[profile()].keys.begin(),controls_[profile()].keys.end(),k)!=controls_[profile()].keys.end();}
+    int effective_speed() const{return avi_.isOpen()?100:action_down(9)?150:options_.speed;}
     bool running_=true;
     bool config_open_=false;
     int menu_=0; // 0 closed, 1 File, 2 Config (including palette flyout)
-    int capture_row_=-1, capture_device_=0; // 0=keyboard, 1=gamepad
-    int last_pad_button_=-1;
+    int capture_row_=-1, capture_device_=0,capture_core_=0; // 0=keyboard, 1=gamepad
     Clock::time_point next_frame_=Clock::now();
     Clock::time_point speed_epoch_=Clock::now();
     unsigned speed_frames_=0;
@@ -103,124 +146,124 @@ private:
     void shutdown();
     void render_main();
     void render_game();
-    void render_config();
-    void set_fill(unsigned long rgb);
+    void render_config(){render_main();}
     void main_click(int x,int y);
-    void config_click(int x,int y);
-    void show_config();
-    void close_config();
+    
     void open_rom(const std::string& filename="",const cipher::frontend::CartridgeOptions& cart={});
     void reset_rom();
     bool save_ui_options();
     void save_battery();
     void load_battery(const Api* api,CipherCore* core,const std::string& rom_path);
-    bool create_core_for_rom(const std::vector<uint8_t>& data,const std::string& file);
+    bool create_core_for_rom(const std::vector<uint8_t>& data,const std::string& file,const Api* override_api=nullptr);
     void handle(XEvent& e);
     void drain_audio();
     void read_inputs();
     void reset_pacing();
     void update_speed(Clock::time_point now);
 };
-void App::set_fill(unsigned long rgb) { XSetForeground(d_,gc_,rgb); }
 // Draw target helpers: select via member variable by setting X drawable explicitly.
 void App::init() {
     d_ = XOpenDisplay(nullptr);
     if(!d_) throw std::runtime_error("Cannot open X11 display. Run from an Ubuntu graphical session.");
     screen_=DefaultScreen(d_);
+    Bool supported=False;XkbSetDetectableAutoRepeat(d_,True,&supported);
     const auto black=BlackPixel(d_,screen_);
     main_=XCreateSimpleWindow(d_,RootWindow(d_,screen_),100,100,main_w_,main_h_,0,black,black);
     XStoreName(d_,main_,"CipherGB_GBC");
     // Keep all twelve radio entries reachable in the flyout on normal WMs.
     XSizeHints hints{};
-    hints.flags=PMinSize;hints.min_width=680;hints.min_height=405;
+    hints.flags=PMinSize;hints.min_width=900;hints.min_height=650;
     XSetWMNormalHints(d_,main_,&hints);
-    XSelectInput(d_,main_,ExposureMask|ButtonPressMask|PointerMotionMask|KeyPressMask|KeyReleaseMask|StructureNotifyMask);
+    XSelectInput(d_,main_,ExposureMask|ButtonPressMask|PointerMotionMask|KeyPressMask|KeyReleaseMask|StructureNotifyMask|FocusChangeMask);
     wm_close_=XInternAtom(d_,"WM_DELETE_WINDOW",False);
     XSetWMProtocols(d_,main_,&wm_close_,1);
     gc_=XCreateGC(d_,main_,0,nullptr);
-    font_=XLoadQueryFont(d_,"-misc-fixed-medium-r-normal--14-*-*-*-*-*-iso8859-1");
-    if(!font_) font_=XLoadQueryFont(d_,"fixed");
-    if(font_) XSetFont(d_,gc_,font_->fid);
     XMapWindow(d_,main_);
+    Atom actual{};int format=0;unsigned long count=0,after=0;unsigned char* wm=nullptr;
+    if(XGetWindowProperty(d_,RootWindow(d_,screen_),XInternAtom(d_,"_NET_SUPPORTING_WM_CHECK",False),0,1,False,XA_WINDOW,&actual,&format,&count,&after,&wm)==Success)had_wm_=count>0;
+    if(wm)XFree(wm);
+    logo_pixels_.resize(cipher::logo::width*cipher::logo::height);uLongf bytes=logo_pixels_.size()*4;
+    if(uncompress(reinterpret_cast<unsigned char*>(logo_pixels_.data()),&bytes,cipher::logo::data,sizeof cipher::logo::data)!=Z_OK)logo_pixels_.clear();
+    if(!logo_pixels_.empty()){std::vector<unsigned long> icon={cipher::logo::width,cipher::logo::height};for(auto px:logo_pixels_)icon.push_back(px);XChangeProperty(d_,main_,XInternAtom(d_,"_NET_WM_ICON",False),XA_CARDINAL,32,PropModeReplace,reinterpret_cast<const unsigned char*>(icon.data()),int(icon.size()));}
+
 }
 void App::shutdown() {
+    stop_record();
+    clear_history();
     save_battery();
     if(api_&&core_) api_->destroy(core_);
     sound_.clear();
     if(!d_) return;
-    if(config_) XDestroyWindow(d_,config_);
     if(image_) XDestroyImage(image_);
     if(backbuffer_) XFreePixmap(d_,backbuffer_);
-    if(font_) XFreeFont(d_,font_);
     if(gc_) XFreeGC(d_,gc_);
     if(main_) XDestroyWindow(d_,main_);
     XCloseDisplay(d_); d_=nullptr;
 }
-void App::render_main() {
-    const unsigned w=main_w_,h=main_h_;
-    if(!backbuffer_ || w!=buffer_w_ || h!=buffer_h_){
-        if(backbuffer_)XFreePixmap(d_,backbuffer_);
-        backbuffer_=XCreatePixmap(d_,main_,w,h,DefaultDepth(d_,screen_));
-        buffer_w_=w;buffer_h_=h;
-    }
-    const Drawable target=backbuffer_?Drawable(backbuffer_):Drawable(main_);
-    XSetForeground(d_,gc_,0x000000); XFillRectangle(d_,target,gc_,0,0,w,h);
-    render_game();
-    XSetForeground(d_,gc_,0xECECEC); XFillRectangle(d_,target,gc_,0,0,w,kMenuH);
-    XSetForeground(d_,gc_,0xD5D5D5); XDrawLine(d_,target,gc_,0,37,w,37);
-    if(menu_==1 || menu_==2) {
-        XSetForeground(d_,gc_,0xC8DBEF);
-        XFillRectangle(d_,target,gc_,menu_==1?8:71,4,menu_==1?53:77,30);
-    }
-    auto label=[&](int x,int y,const std::string& msg,unsigned long col=0x222222){
-        set_fill(col);XDrawString(d_,target,gc_,x,y,msg.c_str(),static_cast<int>(msg.size()));
-    };
-    label(20,25,"File"); label(81,25,"Config");
-    if(menu_) {
-        const int x=(menu_==1?8:71), y=38, width=(menu_==1?240:290), count=3;
-        XSetForeground(d_,gc_,0xF4F4F4); XFillRectangle(d_,target,gc_,x,y,width,count*32);
-        XSetForeground(d_,gc_,0xAAAAAA); XDrawRectangle(d_,target,gc_,x,y,width,count*32);
-        if(menu_==1) { label(x+12,y+21,"Open GB/GBC ROM..."); label(x+12,y+53,"Reset"); label(x+12,y+85,"Exit"); }
-        else {
-            label(x+12,y+21,"Controller...");
-            label(x+12,y+53,std::string(boot_gb_in_gbc_?"[x] ":"[ ] ")+"Boot GB Rom in GBC");
-            label(x+12,y+85,"GBC Palette >",boot_gb_in_gbc_?0x222222:0x999999);
-            if(palette_submenu_ && boot_gb_in_gbc_){
-                constexpr int row_h=24;
-                const int sub_width=295;
-                const int sub_x=(int(w)>=x+width+sub_width)?x+width:std::max(0,x-sub_width);
-                const int sub_y=102;
-                XSetForeground(d_,gc_,0xF4F4F4);
-                XFillRectangle(d_,target,gc_,sub_x,sub_y,sub_width,int(cipher::gbc_palette::presets.size())*row_h);
-                XSetForeground(d_,gc_,0xAAAAAA);
-                XDrawRectangle(d_,target,gc_,sub_x,sub_y,sub_width,int(cipher::gbc_palette::presets.size())*row_h);
-                for(unsigned i=0;i<cipher::gbc_palette::presets.size();++i){
-                    const int ry=sub_y+int(i)*row_h;
-                    if(i==palette_index_){
-                        XSetForeground(d_,gc_,0xD9E7F8);
-                        XFillRectangle(d_,target,gc_,sub_x+1,ry+1,sub_width-1,row_h-1);
-                    }
-                    label(sub_x+12,ry+17,std::string(i==palette_index_?"(o) ":"( ) ")+
-                        cipher::gbc_palette::presets[i].label);
-                }
-            }
-        }
-    }
-    // Title bar of the application remains unchanged; information lives in a bottom status strip.
-    XSetForeground(d_,gc_,0x1C1C1C); XFillRectangle(d_,target,gc_,0,h-28,w,28);
-    label(10,int(h)-10,status_,0xDDDDDD);
-    if(core_ && !config_open_ && speed_valid_){
-        char speed[64];
-        std::snprintf(speed,sizeof(speed),"Speed %.1f%%  /  %.1f FPS",measured_percent_,measured_fps_);
-        const int width=font_?XTextWidth(font_,speed,int(std::strlen(speed))):int(std::strlen(speed))*8;
-        label(std::max(10,int(w)-width-10),int(h)-10,speed,0x8CE89B);
-    }
-    if(backbuffer_)XCopyArea(d_,backbuffer_,main_,gc_,0,0,w,h,0,0);
-    XFlush(d_);
+void App::toast(std::string text){status_=text;notice_=std::move(text);notice_until_=Clock::now()+std::chrono::seconds(3);std::cerr<<notice_<<'\n';}
+void App::set_panel(Panel p){panel_=p;config_open_=p==Panel::Controller;menu_=submenu_=0;capture_row_=-1;pressed_.clear();if(config_open_)working_=controls_;if(core_)api_->buttons(core_,0);sound_.clear();reset_pacing();render_main();}
+std::vector<std::pair<int,std::string>> App::subitems(int id) const{
+ if(id==AudioGroup)return {{Audio0,"Pulse 1 (Sweep)"},{Audio0+1,"Pulse 2"},{Audio0+2,"Wave"},{Audio0+3,"Noise"}};
+ if(id==SpeedGroup)return {{Speed100,"100%"},{Speed50,"50%"},{Speed25,"25%"}};
+ if(id==PaletteGroup&&boot_gb_in_gbc_){std::vector<std::pair<int,std::string>> out;for(unsigned i=0;i<cipher::gbc_palette::presets.size();++i)out.emplace_back(Palette0+int(i),cipher::gbc_palette::presets[i].label);return out;}return {};
+}
+bool App::enabled(int id)const{
+ if(id==PaletteGroup)return boot_gb_in_gbc_;
+ if(id==AudioGroup|| (id>=Audio0&&id<Audio0+4))return core_!=nullptr;
+ if(id==StopRecord)return avi_.isOpen();
+ if(id==Record)return core_&&!avi_.isOpen();
+ if(id==RecordToast||id==RecordTimer||id==CustomVideo||id==DefaultVideo)return !avi_.isOpen();
+ return true;
+}
+bool App::checked(int id)const{
+ if(id>=Audio0&&id<Audio0+4)return (audio_mask()>>(id-Audio0))&1;
+ if(id>=Palette0&&id<Palette0+12)return unsigned(id-Palette0)==palette_index_;
+ switch(id){case Full:return display_mode_==1;case Stretch:return display_mode_==2;case Windowed:return !display_mode_;case Pause:return paused_;case Mute:return options_.muted;case BootGB:return boot_gb_in_gbc_;case AutoDevice:return !options_.keyboard_only;case KeyboardDevice:return options_.keyboard_only;case Speed100:return options_.speed==100;case Speed50:return options_.speed==50;case Speed25:return options_.speed==25;case RecordToast:return options_.record_toast;case RecordTimer:return options_.record_timer;case DefaultVideo:return options_.video_dir.empty();default:return false;}
+}
+void App::draw_panel(Painter& p){
+ const int w=main_w_,h=main_h_;p.panel({0,kMenuH,w,h-kMenuH-kStatusH},0x090f18);
+ auto button=[&](Rect r,const std::string& t,int id){p.button(r,t,r.contains(mouse_x_,mouse_y_));hits_.push_back({r,id});};
+ auto heading=[&](std::string t,std::string sub){p.text(24,kMenuH+18,t,3,0x66c4ff);p.text(24,kMenuH+52,sub,2,0xb4cfe4,w-48);};
+ auto bottom=[&](std::vector<std::pair<int,std::string>> bs){int bw=(w-40-int(bs.size()-1)*10)/int(bs.size());for(size_t i=0;i<bs.size();++i)button({20+int(i)*(bw+10),h-kStatusH-50,bw,34},bs[i].second,bs[i].first);};
+ if(panel_==Panel::Controller){
+  heading("CONTROLLER INPUT","SELECT A KEY OR PAD CELL. ESC CANCELS CAPTURE.");
+  p.text(24,112,std::string("DEVICE: ")+(options_.keyboard_only?"KEYBOARD":pad_.connected()?pad_.device_name():"AUTO / KEYBOARD"),2,0xb4cfe4,w-48);
+  int cw=(w-50)/2, rh=std::max(19,std::min(36,(h-kStatusH-245)/cipher::kActionCount));
+  for(int c=0;c<2;++c){int x=20+c*(cw+10);p.panel({x,138,cw,h-kStatusH-200},0x0d1825);p.text(x+12,148,c?"GAME BOY COLOR (GBC)":"GAME BOY (GB)",2,0x76ef92);
+   int kx=x+cw*39/100,kw=cw*28/100,px=kx+kw+4,pw=x+cw-8-px;
+   p.text(kx,177,"KEYBOARD",1,0x96c3e6);p.text(px,177,"GAMEPAD",1,0x96c3e6);
+   for(int i=0;i<cipher::kActionCount;++i){int y=195+i*rh; p.text(x+9,y+6,cipher::kButtonLabels[i],i>=8?1:2,0xb4cfe4,kx-x-12);int base=Binding0+c*100+i*2;
+    button({kx,y,kw,rh-3},capture_core_==c&&capture_row_==i&&capture_device_==0?"PRESS KEY":cipher::key_name(working_[c].keys[i]),base);
+    button({px,y,pw,rh-3},capture_core_==c&&capture_row_==i&&capture_device_==1?"PRESS PAD":cipher::gamepad_name(working_[c].gamepad[i]),base+1);}
+  }
+  bottom({{ResetBindings,"RESET DEFAULTS"},{Unassign,"UNASSIGN"},{SaveBindings,"SAVE"},{Back,"RETURN"}});
+ }else if(panel_==Panel::About){
+  heading("ABOUT CIPHERGB_GBC","");int pw=std::min(820,w-40),ph=std::min(360,h-kMenuH-kStatusH-60);Rect r{(w-pw)/2,(h-ph)/2,pw,ph};p.panel(r,0x0c1622);int sz=std::min(ph-32,pw/2-20);
+  if(!logo_pixels_.empty()){int lw=cipher::logo::width,lh=cipher::logo::height;double sc=std::min(double(sz)/lw,double(sz)/lh);int iw=std::max(1,int(lw*sc)),ih=std::max(1,int(lh*sc));char* buf=static_cast<char*>(calloc(size_t(iw)*ih,4));if(buf){auto* im=XCreateImage(d_,DefaultVisual(d_,screen_),DefaultDepth(d_,screen_),ZPixmap,0,buf,iw,ih,32,0);if(im){for(int y=0;y<ih;++y)for(int x=0;x<iw;++x){uint32_t c=logo_pixels_[size_t(y*lh/ih)*lw+x*lw/iw];unsigned a=c>>24;auto blend=[&](int sh,unsigned bg){return (((c>>sh)&255)*a+bg*(255-a))/255;};XPutPixel(im,x,y,(blend(16,12)<<16)|(blend(8,22)<<8)|blend(0,34));}XPutImage(d_,p.target,gc_,im,0,0,r.x+18,r.y+(ph-ih)/2,iw,ih);XDestroyImage(im);}else free(buf);}}
+  int x=r.x+sz+36;p.text(x,r.y+55,"CIPHERGB_GBC",3,0xdcbcff,r.x+pw-x-15);p.text(x,r.y+115,"HODGKINSSTUDIOS",2);p.text(x,r.y+164,"GAME BOY / GAME BOY COLOR",2,0xbed5e5,r.x+pw-x-15);p.text(x,r.y+202,"VERSION " CIPHER_PRODUCT_VERSION,2,0xffcc78);p.text(x,r.y+242,"UBUNTU / LINUX",2,0xaec2d6);bottom({{Back,"RETURN"}});
+ }
+}
+void App::draw_menus(Painter& p){
+ int w=main_w_,h=main_h_;menu_hit_start_=hits_.size();p.panel({0,0,w,kMenuH},0x0f1926);int x=8,xx=0;
+ for(size_t i=0;i<menus.size();++i){int ww=cipher::desktop::textWidth(menus[i].label,2)+28;Rect r{x,3,ww,kMenuH-6};if(menu_==int(i)+1||r.contains(mouse_x_,mouse_y_))p.fill(r,0x224c70);p.text(x+12,12,menus[i].label);hits_.push_back({r,Menu0+int(i)+1});if(menu_==int(i)+1)xx=x;x+=ww;}
+ if(menu_<=0)return;
+ auto& m=menus[menu_-1];int ww=374;for(auto& i:m.items)ww=std::max(ww,cipher::desktop::textWidth(i.second,2)+64);ww=std::min(ww,w);xx=std::clamp(xx,0,w-ww);
+ p.panel({xx,kMenuH,ww,int(m.items.size())*kItemH},0x121e2d);Rect anchor{};
+ for(size_t j=0;j<m.items.size();++j){int id=m.items[j].first;Rect r{xx,kMenuH+int(j)*kItemH,ww,kItemH};bool on=enabled(id);if(on&&r.contains(mouse_x_,mouse_y_))p.fill(r,0x2d5b84);p.text(r.x+10,r.y+9,id==AudioGroup?std::string(api_?api_->model:"GB / GBC")+" Channel Audio":m.items[j].second,2,on?0xe8eff5:0x728194,ww-60);if(id==SpeedGroup||(id==PaletteGroup&&on)||(id==AudioGroup&&on))p.text(r.x+ww-20,r.y+9,">");else if(checked(id))p.text(r.x+ww-46,r.y+9,"[X]",2,on?0xe8eff5:0x728194);hits_.push_back({r,id});if(submenu_==id)anchor=r;}
+ if(submenu_&&anchor.w){auto sub=subitems(submenu_);if(!sub.empty()){int sw=245;for(auto& i:sub)sw=std::max(sw,cipher::desktop::textWidth(i.second,2)+64);sw=std::min(sw,w);int sx=xx+ww;if(sx+sw>w)sx=std::max(0,xx-sw);int sy=std::clamp(anchor.y,kMenuH,std::max(kMenuH,h-kStatusH-int(sub.size())*kItemH));p.panel({sx,sy,sw,int(sub.size())*kItemH},0x121e2d);for(size_t k=0;k<sub.size();++k){Rect r{sx,sy+int(k)*kItemH,sw,kItemH};if(r.contains(mouse_x_,mouse_y_))p.fill(r,0x2d5b84);p.text(r.x+10,r.y+9,sub[k].second,2,0xe8eff5,sw-60);if(checked(sub[k].first))p.text(r.x+sw-46,r.y+9,"[X]");else if(submenu_==AudioGroup)p.text(r.x+sw-46,r.y+9,"[ ]");hits_.push_back({r,sub[k].first});}}}
+}
+void App::render_main(){
+ unsigned w=main_w_,h=main_h_;if(!backbuffer_||w!=buffer_w_||h!=buffer_h_){if(backbuffer_)XFreePixmap(d_,backbuffer_);backbuffer_=XCreatePixmap(d_,main_,w,h,DefaultDepth(d_,screen_));buffer_w_=w;buffer_h_=h;}
+ Painter p{d_,backbuffer_,gc_};hits_.clear();p.fill({0,0,int(w),int(h)},0x0a0e16);
+ if(panel_==Panel::Game){if(core_)render_game();else{std::string a="CIPHERGB_GBC FOR UBUNTU",b="USE FILE > LOAD ROM";p.text(std::max(20,(int(w)-cipher::desktop::textWidth(a,4))/2),int(h)/2-45,a,4,0x64beff);p.text(std::max(20,(int(w)-cipher::desktop::textWidth(b,3))/2),int(h)/2+25,b,3);}}else draw_panel(p);
+ if(!display_mode_||panel_!=Panel::Game){p.panel({0,int(h)-kStatusH,int(w),kStatusH},0x070d15);std::string st=core_?rom_title_+"  "+api_->model:"NO ROM";st+="  "+std::to_string(effective_speed())+"%";if(options_.muted)st+="  MUTED";if(paused_)st+="  PAUSED";if(rewinding_)st+="  REWIND";else if(effective_speed()==150)st+="  FAST FORWARD";if(speed_valid_&&panel_==Panel::Game){char text[80];snprintf(text,sizeof text,"  %.1f FPS / %.0f%%",measured_fps_,measured_percent_);st+=text;}p.text(10,int(h)-kStatusH+9,st,2,0xe1ebf5,int(w)-20);}
+ if(avi_.isOpen()&&(options_.record_timer||options_.record_toast)){auto sec=std::chrono::duration_cast<std::chrono::seconds>(Clock::now()-record_start_).count();p.text(15,(display_mode_?0:kMenuH)+10,options_.record_timer?"REC "+std::to_string(sec)+" SEC":"REC",2,0xff6e64);}
+ if(Clock::now()<notice_until_){int tw=std::min(int(w)-16,cipher::desktop::textWidth(notice_,2)+30);Rect r{(int(w)-tw)/2,panel_==Panel::Game?int(h)-(display_mode_?58:kStatusH+58):kMenuH+65,tw,42};p.panel(r,0x04080e,0xffcd46);p.text(r.x+15,r.y+13,notice_,2,0xffeb96,r.w-30);}
+ if(!display_mode_||panel_!=Panel::Game||show_menus_||menu_)draw_menus(p);else menu_hit_start_=hits_.size();XCopyArea(d_,backbuffer_,main_,gc_,0,0,w,h,0,0);XFlush(d_);
 }
 void App::render_game() {
     if(!core_ || !api_) return;
-    const auto viewport=cipher::frontend::game_viewport(int(main_w_),int(main_h_));
+    const auto viewport=cipher::frontend::game_viewport(int(main_w_),int(main_h_),kMenuH,kStatusH,display_mode_);
     const int w=viewport.width,h=viewport.height;
     if(!image_ || image_w_!=unsigned(w) || image_h_!=unsigned(h)){
         if(image_)XDestroyImage(image_);
@@ -263,56 +306,6 @@ void App::render_game() {
     }
     XPutImage(d_,backbuffer_?Drawable(backbuffer_):Drawable(main_),gc_,image_,
               0,0,viewport.x,viewport.y,w,h);
-}
-void App::render_config() {
-    if(!config_) return;
-    const int w=730;
-    XSetForeground(d_,gc_,0xF3F4F7); XFillRectangle(d_,config_,gc_,0,0,w,490);
-    auto label=[&](int x,int y,const std::string& s,unsigned long color=0x202020) {
-        XSetForeground(d_,gc_,color); XDrawString(d_,config_,gc_,x,y,s.c_str(),static_cast<int>(s.size()));
-    };
-    auto block=[&](int x,int y,int width,int height,unsigned long color) {
-        XSetForeground(d_,gc_,color); XFillRectangle(d_,config_,gc_,x,y,width,height);
-    };
-    label(24,35,"Controller Configuration",0x152034);
-    label(24,61,"Click a mapping, then press a keyboard key or gamepad button.",0x414550);
-    label(24,82,pad_.device_name(),0x345070);
-    label(215,113,"Keyboard"); label(446,113,"Gamepad");
-    for(int i=0;i<cipher::kButtonCount;++i) {
-        int y=126+i*34;
-        block(20,y,690,32,(i%2)?0xE7E9EC:0xFFFFFF);
-        label(36,y+21,cipher::kButtonLabels[i]);
-        for(int device=0;device<2;++device) {
-            int x=device==0?191:424;
-            bool selected=(capture_row_==i && capture_device_==device);
-            block(x,y+2,205,28,selected?0xD1EAFB:0xDCE0E6);
-            std::string value=selected?"Press input...":
-                (device==0?cipher::key_name(controls_.keys[i]):cipher::gamepad_name(controls_.gamepad[i]));
-            label(x+10,y+20,value);
-        }
-    }
-    struct Btn {int x; const char* title;};
-    for(auto b : {Btn{120,"Reset"},Btn{303,"Save"},Btn{486,"Return"}}) {
-        block(b.x,425,130,40,0xCCD6E4); label(b.x+30,450,b.title);
-    }
-    XFlush(d_);
-}
-void App::show_config() {
-    if(config_) return;
-    sound_.clear();
-    config_open_=true; menu_=0;
-    config_=XCreateSimpleWindow(d_,RootWindow(d_,screen_),220,170,730,490,1,0x999999,0xFFFFFF);
-    XStoreName(d_,config_,"CipherGB_GBC");
-    XSetWMProtocols(d_,config_,&wm_close_,1);
-    XSelectInput(d_,config_,ExposureMask|ButtonPressMask|KeyPressMask|StructureNotifyMask);
-    XMapRaised(d_,config_); XSetInputFocus(d_,config_,RevertToPointerRoot,CurrentTime);
-    render_main(); render_config();
-}
-void App::close_config() {
-    if(!config_) return;
-    XDestroyWindow(d_,config_); config_=0; config_open_=false;
-    capture_row_=-1; pressed_.clear();
-    XSetInputFocus(d_,main_,RevertToPointerRoot,CurrentTime); reset_pacing(); render_main();
 }
 void App::save_battery() {
     if(!api_||!core_||rom_path_.empty())return;
@@ -373,17 +366,17 @@ void App::load_battery(const Api* api,CipherCore* core,const std::string& rom_pa
 }
 void App::open_rom(const std::string& filename,const cipher::frontend::CartridgeOptions& cart) {
     menu_=0;
-    const std::string file=filename.empty()?cipher::choose_rom_file():filename;
+    const std::string file=filename.empty()?choose_path("Load Game Boy / Game Boy Color ROM",false,{"*.gb","*.GB","*.gbc","*.GBC","*.gbx","*.GBX","*.zip","*.ZIP"}):filename;
     if(file.empty()) { render_main(); return; }
     cipher::RomFile loaded;
     std::string error;
     if (!cipher::read_rom_file(file, loaded, error)) {
-        status_ = error;
+        toast(error);
         if (std::getenv("CIPHERGB_ROM_LOG")) std::cerr << "ROM load failed: " << status_ << '\n';
         render_main(); return;
     }
     if (!cipher::frontend::apply_cartridge_options(loaded.bytes,cart,error)) {
-        status_=error;
+        toast(error);
         std::cerr << "ROM metadata rejected: " << status_ << '\n';
         render_main();return;
     }
@@ -398,24 +391,27 @@ void App::open_rom(const std::string& filename,const cipher::frontend::Cartridge
             std::cerr << "ROM loaded: core=" << api_->model << " title=" << rom_title_
                       << " source=" << (loaded.archive_entry.empty()?"raw":"ZIP")
                       << " entry=" << loaded.archive_entry << '\n';
-        reset_pacing(); render_main();
+        paused_=false;panel_=Panel::Game;config_open_=false;toast("ROM LOADED: "+rom_title_+" ("+api_->model+")"+(cart.active()?" ["+cart.mapper+"]":""));reset_pacing(); render_main();
     } else {
+        toast(status_);
         if (std::getenv("CIPHERGB_ROM_LOG")) std::cerr << "ROM load failed: " << status_ << '\n';
         render_main();
     }
 }
-bool App::create_core_for_rom(const std::vector<uint8_t>& data,const std::string& file){
+bool App::create_core_for_rom(const std::vector<uint8_t>& data,const std::string& file,const Api* override_api){
     if(data.size()<0x150)return false;
     const bool is_gbc=(data[0x143]&0xc0)==0xc0 || data[0x143]==0x80;
-    const Api* chosen=(is_gbc||boot_gb_in_gbc_)?&gbc:&gb;
+    const Api* chosen=override_api?override_api:((is_gbc||boot_gb_in_gbc_)?&gbc:&gb);
     CipherCore* instance=chosen->create();
     if(!instance) { status_="Unable to allocate emulator core"; return false; }
     // Optional, user-supplied boot ROMs; never bundle copyrighted boot images.
     const char* boot_env=chosen==&gb?"CIPHERGB_DMG_BOOT_ROM":"CIPHERGBC_BOOT_ROM";
-    if(const char* bios_path=std::getenv(boot_env)) {
+    const std::string configured=chosen==&gb?options_.dmg_bios:options_.cgb_bios;
+    const char* bios_path=configured.empty()?std::getenv(boot_env):configured.c_str();
+    if(bios_path&&*bios_path) {
         std::ifstream boot_stream(bios_path,std::ios::binary|std::ios::ate);
         const std::streamoff length=boot_stream?std::streamoff(boot_stream.tellg()):std::streamoff(-1);
-        if(length!=std::streamoff(256) && !(chosen==&gbc && (length==std::streamoff(2048) || length==std::streamoff(2304)))) {
+        if((chosen==&gb && length!=256) || (chosen==&gbc && length!=2048 && length!=2304)) {
             chosen->destroy(instance);
             status_="Invalid boot ROM size for selected core";
             return false;
@@ -443,18 +439,18 @@ bool App::create_core_for_rom(const std::vector<uint8_t>& data,const std::string
     }
     // Commit current SRAM before loading a replacement core so a same-ROM
     // GB <-> GBC switch cannot import an out-of-date .sav snapshot.
-    save_battery();
+    stop_record();clear_history();save_battery();
     load_battery(chosen,instance,file);
     sound_.clear();
     if(api_ && core_) api_->destroy(core_);
-    api_=chosen;core_=instance;rom_path_=file;rom_bytes_=data;
-    rom_title_=info.title;
+    api_=chosen;core_=instance;api_->audio_mask(core_,audio_mask());rom_path_=file;rom_bytes_=data;
+    rom_title_=info.title;if(rom_title_.empty())rom_title_=fs::path(file).filename().string();
     status_=std::string(chosen->model)+" | "+rom_title_;
     reset_pacing();
     return true;
 }
 void App::reset_rom() {
-    menu_=0;
+    menu_=submenu_=0;stop_record();clear_history();
     if(api_&&core_) {
         const bool cgb_flag=rom_bytes_.size()>0x143 && (rom_bytes_[0x143]&0x80);
         const Api* requested=(cgb_flag||boot_gb_in_gbc_)?&gbc:&gb;
@@ -471,131 +467,130 @@ void App::reset_rom() {
         }
     }
     else status_="No ROM loaded";
-    render_main();
+    toast(status_);render_main();
 }
 bool App::save_ui_options(){
     options_.boot_gb_in_gbc=boot_gb_in_gbc_;
     options_.palette=palette_index_;
     return cipher::frontend::save_options(options_);
 }
-void App::main_click(int x,int y) {
-    if(y<38){
-        const int next=(x>=8&&x<66)?1:((x>=71&&x<155)?2:0);
-        menu_=(menu_==next)?0:next;
-        palette_submenu_=false;
-        render_main();return;
-    }
-    if(menu_==2 && palette_submenu_ && boot_gb_in_gbc_){
-        constexpr int sub_width=295,sub_height=int(cipher::gbc_palette::presets.size())*24;
-        const int sub_x=(int(main_w_)>=71+290+sub_width)?361:std::max(0,71-sub_width);
-        if(x>=sub_x && x<sub_x+sub_width && y>=102 && y<102+sub_height){
-            const unsigned chosen=unsigned((y-102)/24);
-            palette_index_=cipher::gbc_palette::sanitize(int(chosen));
-            if(core_ && api_==&gbc && !(rom_bytes_[0x143]&0x80))
-                ciphergbc_select_dmg_palette(core_,palette_index_);
-            const bool saved=save_ui_options();
-            status_=std::string("GBC Palette: ")+cipher::gbc_palette::presets[palette_index_].label+
-                     (saved?"":" (setting not saved)");
-            menu_=0;palette_submenu_=false;render_main();return;
-        }
-    }
-    if(menu_){
-        const int bx=(menu_==1?8:71), width=(menu_==1?240:290);
-        if(x>=bx&&x<bx+width&&y>=38&&y<38+3*32){
-            const int choice=(y-38)/32;
-            if(menu_==2){
-                if(choice==0){menu_=0;palette_submenu_=false;show_config();return;}
-                if(choice==1){
-                    boot_gb_in_gbc_=!boot_gb_in_gbc_;
-                    const bool saved=save_ui_options();
-                    status_=std::string("Boot GB Rom in GBC: ")+(boot_gb_in_gbc_?"ON":"OFF")+
-                     (core_?" - Reset to switch core":"")+(saved?"":" (setting not saved)");
-                    menu_=0;palette_submenu_=false;render_main();return;
-                }
-                if(choice==2 && boot_gb_in_gbc_){palette_submenu_=!palette_submenu_;render_main();return;}
-                menu_=0;palette_submenu_=false;render_main();return;
-            }
-            menu_=0;palette_submenu_=false;
-            if(choice==0){open_rom();return;}
-            if(choice==1){reset_rom();return;}
-            if(choice==2){running_=false;return;}
-        }
-    }
-    menu_=0;palette_submenu_=false;render_main();
+void App::set_display(int mode){
+ if(mode==display_mode_)return;
+ if(!display_mode_&&mode){Window child;XTranslateCoordinates(d_,main_,RootWindow(d_,screen_),0,0,&window_x_,&window_y_,&child);window_w_=main_w_;window_h_=main_h_;}
+ if(bool(mode)!=bool(display_mode_)){
+  if(had_wm_){XEvent e{};e.xclient.type=ClientMessage;e.xclient.window=main_;e.xclient.message_type=XInternAtom(d_,"_NET_WM_STATE",False);e.xclient.format=32;e.xclient.data.l[0]=mode?1:0;e.xclient.data.l[1]=XInternAtom(d_,"_NET_WM_STATE_FULLSCREEN",False);e.xclient.data.l[3]=1;XSendEvent(d_,RootWindow(d_,screen_),False,SubstructureRedirectMask|SubstructureNotifyMask,&e);}
+  else if(mode)XMoveResizeWindow(d_,main_,0,0,DisplayWidth(d_,screen_),DisplayHeight(d_,screen_));else XMoveResizeWindow(d_,main_,window_x_,window_y_,window_w_,window_h_);
+ }
+ display_mode_=mode;menu_=submenu_=0;show_menus_=false;reset_pacing();render_main();
 }
-void App::config_click(int x,int y) {
-    if(y>=126&&y<126+34*cipher::kButtonCount) {
-        int row=(y-126)/34;
-        int dev=(x>=191&&x<396)?0:((x>=424&&x<629)?1:-1);
-        if(dev!=-1) { capture_row_=row;capture_device_=dev; }
-    }
-    if(y>=425&&y<467) {
-        if(x>=120&&x<250) { controls_=cipher::ControlSettings::defaults();capture_row_=-1; }
-        if(x>=303&&x<433) {
-            bool saved=controls_.save();
-            status_=saved?"Controller bindings saved":"Failed to save controller bindings";
-            capture_row_=-1;
-            if(saved){close_config();return;}
-        }
-        if(x>=486&&x<616) { close_config(); return; }
-    }
-    render_config();
+std::string App::choose_path(const char* title,bool folder,const std::vector<const char*>& patterns){
+ menu_=submenu_=0;pressed_.clear();if(core_)api_->buttons(core_,0);sound_.clear();int mode=display_mode_;if(mode)set_display(0);render_main();
+ fs::path initial=folder&&!options_.video_dir.empty()?fs::path(options_.video_dir):!rom_path_.empty()?fs::path(rom_path_).parent_path():fs::path(getenv("HOME")?getenv("HOME"):"/");std::error_code ec;if(!fs::is_directory(initial,ec))initial=getenv("HOME")?getenv("HOME"):"/";
+ auto result=chooser_.choose(title,initial,folder,patterns);if(mode)set_display(mode);XRaiseWindow(d_,main_);XSetInputFocus(d_,main_,RevertToPointerRoot,CurrentTime);XSync(d_,False);XEvent e;while(XCheckMaskEvent(d_,KeyPressMask|KeyReleaseMask|ButtonPressMask|ButtonReleaseMask,&e)){}pressed_.clear();held_shortcuts_.clear();reset_pacing();if(result.result==cipher::desktop::NativeChoice::Unavailable)toast("NATIVE CHOOSER FAILED - CHECK GTK3 RUNTIME");return result.result==cipher::desktop::NativeChoice::Selected?result.path.string():std::string{};
 }
-void App::handle(XEvent& e) {
-    if(e.type==ClientMessage && static_cast<Atom>(e.xclient.data.l[0])==wm_close_) {
-        if(e.xclient.window==config_) close_config();
-        else if(e.xclient.window==main_) running_=false;
-        return;
-    }
-    if(e.type==ConfigureNotify && e.xconfigure.window==main_) {
-        main_w_=std::max(300,e.xconfigure.width);
-        main_h_=std::max(150,e.xconfigure.height);
-        render_main();return;
-    }
-    if(e.type==Expose && e.xexpose.count==0) {
-        if(e.xexpose.window==main_) render_main();
-        if(e.xexpose.window==config_) render_config();
-    }
-    if(e.type==MotionNotify && e.xmotion.window==main_ && menu_==2 &&
-       boot_gb_in_gbc_ && !palette_submenu_ &&
-       e.xmotion.x>=71 && e.xmotion.x<361 &&
-       e.xmotion.y>=102 && e.xmotion.y<134){
-        palette_submenu_=true;render_main();
-    }
-    if(e.type==ButtonPress && e.xbutton.button==Button1) {
-        if(e.xbutton.window==main_&&!config_open_) main_click(e.xbutton.x,e.xbutton.y);
-        else if(e.xbutton.window==config_) config_click(e.xbutton.x,e.xbutton.y);
-    }
-    if(e.type==KeyPress) {
-        unsigned long k=XLookupKeysym(&e.xkey,0);
-        if(e.xkey.window==config_ && capture_row_>=0 && capture_device_==0 && k!=NoSymbol) {
-            controls_.keys[capture_row_]=k;capture_row_=-1;render_config();
-        } else if(e.xkey.window==config_ && k==XK_Escape) {
-            if(capture_row_>=0) {capture_row_=-1;render_config();}
-            else close_config();
-        } else if(e.xkey.window==main_ && !config_open_) pressed_.insert(k);
-    }
-    if(e.type==KeyRelease && e.xkey.window==main_) {
-        pressed_.erase(XLookupKeysym(&e.xkey,0));
-    }
+void App::change_boot_rom(bool cgb){
+ auto& target=cgb?options_.cgb_bios:options_.dmg_bios;std::string old=target;std::string path=choose_path(cgb?"Load Game Boy Color BIOS":"Load Game Boy BIOS",false,{"*.bin","*.BIN","*.rom","*.bios"});if(path.empty())return;
+ {std::error_code ec;auto n=fs::file_size(path,ec);if(ec||(!cgb&&n!=256)||(cgb&&n!=2048&&n!=2304)){toast("INVALID BIOS SIZE FOR SELECTED CORE");return;}}
+ target=path;
+ if(core_&&((api_==&gbc)==cgb)){if(!create_core_for_rom(rom_bytes_,rom_path_,api_)){target=old;toast("BIOS CHANGE FAILED: "+status_);return;}}
+ toast(std::string(cgb?"GBC":"GB")+" BIOS LOADED");if(!save_ui_options())toast("SETTINGS SAVE FAILED");
+}
+fs::path App::output_path(bool video){
+ const char* d=getenv("XDG_DATA_HOME"),*home=getenv("HOME");fs::path root=(d&&*d?fs::path(d):home&&*home?fs::path(home)/".local/share":fs::path("."))/"HodgkinsStudios/CipherGB_GBC";
+ fs::path dir=video&&!options_.video_dir.empty()?fs::path(options_.video_dir):root/(video?"Videos":"Screenshots");std::error_code ec;fs::create_directories(dir,ec);if(ec)return {};
+ std::string base=rom_title_.empty()?"GB":rom_title_;for(char& c:base)if(!std::isalnum(static_cast<unsigned char>(c))&&c!='-'&&c!='_')c='_';base+="-"+std::to_string(std::time(nullptr));auto path=dir/(base+(video?".avi":".png"));for(int i=1;fs::exists(path,ec)&&!ec;++i)path=dir/(base+"-"+std::to_string(i)+(video?".avi":".png"));return ec?fs::path{}:path;
+}
+void App::capture_screen(){if(!core_){toast("LOAD A GAME FIRST");return;}auto p=output_path(false);toast(!p.empty()&&cipher::capture::writePng(p.string(),api_->image(core_),160,144)?"SCREENSHOT SAVED: "+p.filename().string():"SCREENSHOT FAILED");}
+void App::start_record(){if(!core_||avi_.isOpen()){toast("RECORDING REQUIRES A GAME AND IDLE RECORDER");return;}recording_path_=output_path(true);if(recording_path_.empty()||!avi_.open(recording_path_.string(),160,144,4194304,32768,70224)){toast("VIDEO OPEN FAILED");return;}clear_history();record_start_=Clock::now();if(options_.record_toast)toast("RECORDING VIDEO");}
+void App::stop_record(){if(!avi_.isOpen())return;bool good=avi_.healthy();bool closed=avi_.close();toast(good&&closed?"VIDEO SAVED: "+recording_path_.filename().string():"VIDEO CLOSED - SIZE OR I/O LIMIT");}
+void App::dispatch(int id){
+ if(id>=Menu0+1&&id<=Menu0+int(menus.size())){int next=id-Menu0;menu_=menu_==next?0:next;submenu_=0;pressed_.clear();if(core_)api_->buttons(core_,0);sound_.clear();render_main();return;}
+ if(!enabled(id))return;
+ if(id==SpeedGroup||id==PaletteGroup||id==AudioGroup){submenu_=id;render_main();return;}
+ menu_=submenu_=0;bool save=false;
+ if(id>=Audio0&&id<Audio0+4){audio_mask()^=1u<<(id-Audio0);api_->audio_mask(core_,audio_mask());sound_.clear();clear_history();save=true;}
+ else if(id>=Binding0&&id<Binding0+120){int q=id-Binding0;capture_core_=q/100;capture_row_=(q%100)/2;capture_device_=q%2;if(capture_row_>=cipher::kActionCount)capture_row_=-1;}
+ else if(id>=Palette0&&id<Palette0+12){if(boot_gb_in_gbc_){clear_history();palette_index_=id-Palette0;if(core_&&api_==&gbc&&!(rom_bytes_[0x143]&0x80))ciphergbc_select_dmg_palette(core_,palette_index_);save=true;toast(std::string("GBC PALETTE: ")+cipher::gbc_palette::presets[palette_index_].label);}}
+ else switch(id){
+ case Open:open_rom();break;case Reset:reset_rom();break;case Quit:running_=false;return;
+ case LoadDmgBios:change_boot_rom(false);break;case LoadCgbBios:change_boot_rom(true);break;
+ case Controller:set_panel(Panel::Controller);return;case About:set_panel(Panel::About);return;case Back:set_panel(Panel::Game);return;
+ case Full:set_display(1);return;case Stretch:set_display(2);return;case Windowed:set_display(0);return;
+ case BootGB:boot_gb_in_gbc_=!boot_gb_in_gbc_;save=true;toast(std::string("BOOT GB ROM IN GBC: ")+(boot_gb_in_gbc_?"ON":"OFF")+" - RESET TO APPLY");break;
+ case Pause:paused_=!paused_;sound_.clear();if(core_)api_->buttons(core_,0);break;
+ case Mute:options_.muted=!options_.muted;save=true;sound_.clear();break;
+ case Speed100:case Speed50:case Speed25:options_.speed=id==Speed100?100:id==Speed50?50:25;save=true;sound_.clear();break;
+ case AutoDevice:case KeyboardDevice:options_.keyboard_only=id==KeyboardDevice;save=true;pressed_.clear();break;
+ case Record:start_record();break;case Shot:capture_screen();break;case StopRecord:stop_record();break;
+ case RecordToast:options_.record_toast=!options_.record_toast;save=true;break;case RecordTimer:options_.record_timer=!options_.record_timer;save=true;break;
+ case CustomVideo:{auto path=choose_path("Configure Video Output Location",true,{});if(!path.empty()){options_.video_dir=path;save=true;toast("VIDEO OUTPUT LOCATION SET");}break;}
+ case DefaultVideo:options_.video_dir.clear();save=true;toast("DEFAULT VIDEO OUTPUT LOCATION");break;
+ case ResetBindings:working_.fill(cipher::ControlSettings::defaults());capture_row_=-1;break;
+ case Unassign:if(capture_row_>=0){if(capture_device_==0)working_[capture_core_].keys[capture_row_]=0;else working_[capture_core_].gamepad[capture_row_]=-1;capture_row_=-1;}else toast("SELECT A BINDING TO UNASSIGN");break;
+ case SaveBindings:if(working_[0].save(false)&&working_[1].save(true)){controls_=working_;toast("CONTROLLER BINDINGS SAVED");set_panel(Panel::Game);return;}toast("CONTROLLER SAVE FAILED");break;
+ default:break;}
+ if(save&&!save_ui_options())toast("SETTINGS SAVE FAILED");
+ reset_pacing();render_main();
+}
+void App::main_click(int x,int y){mouse_x_=x;mouse_y_=y;for(size_t n=hits_.size();n>0;--n){if(menu_&&n-1<menu_hit_start_)break;auto hit=hits_[n-1];if(hit.r.contains(x,y)){dispatch(hit.command);return;}}if(menu_){menu_=submenu_=0;reset_pacing();render_main();}}
+void App::handle(XEvent& e){
+ if(e.type==ClientMessage&&static_cast<Atom>(e.xclient.data.l[0])==wm_close_){running_=false;return;}
+ if(e.type==ConfigureNotify&&e.xconfigure.window==main_){main_w_=std::max(1,e.xconfigure.width);main_h_=std::max(1,e.xconfigure.height);render_main();return;}
+ if(e.type==Expose&&e.xexpose.count==0)render_main();
+ if(e.type==FocusOut){focused_=false;pressed_.clear();held_shortcuts_.clear();if(core_)api_->buttons(core_,0);sound_.clear();reset_pacing();}
+ if(e.type==FocusIn){focused_=true;reset_pacing();}
+ if(e.type==MotionNotify){bool previous=show_menus_;int old_y=mouse_y_;mouse_x_=e.xmotion.x;mouse_y_=e.xmotion.y;show_menus_=display_mode_&&mouse_y_<kMenuH; if(menu_){for(size_t n=menu_hit_start_;n<hits_.size();++n){auto hit=hits_[n];if(hit.r.contains(mouse_x_,mouse_y_)&&(hit.command==SpeedGroup||(hit.command==AudioGroup&&core_)||(hit.command==PaletteGroup&&boot_gb_in_gbc_))){submenu_=hit.command;break;}}}if(menu_||panel_!=Panel::Game||old_y<kMenuH||mouse_y_<kMenuH||previous!=show_menus_)render_main();}
+ if(e.type==ButtonPress&&e.xbutton.button==Button1)main_click(e.xbutton.x,e.xbutton.y);
+ if(e.type==KeyPress){unsigned long k=XLookupKeysym(&e.xkey,0);if(k==XK_Escape){if(!held_shortcuts_.insert(k).second)return;if(capture_row_>=0)capture_row_=-1;else if(menu_)menu_=submenu_=0;else if(panel_!=Panel::Game){set_panel(Panel::Game);return;}else {set_display((display_mode_+1)%3);return;}render_main();return;}
+  if(config_open_&&capture_row_>=0&&capture_device_==0&&k!=NoSymbol){working_[capture_core_].keys[capture_row_]=k;capture_row_=-1;render_main();return;}
+  if(panel_!=Panel::Game||menu_)return;
+  if((e.xkey.state&ControlMask)&&(k==XK_o||k==XK_O)){if(held_shortcuts_.insert(k).second)open_rom();return;}
+  if(!bound_key(k)&&(k==XK_F11||k==XK_F5||k==XK_F12||k==XK_F8||k==XK_F9||k==XK_F10)){
+    if(!held_shortcuts_.insert(k).second)return;
+    if(k==XK_F11)set_display(display_mode_?0:1);else if(k==XK_F5)reset_rom();else if(k==XK_F12){capture_screen();render_main();}else if(k==XK_F8)dispatch(Pause);else if(k==XK_F9)dispatch(Record);else dispatch(StopRecord);return;
+  }
+  pressed_.insert(k);
+ }
+ if(e.type==KeyRelease){auto k=XLookupKeysym(&e.xkey,0);pressed_.erase(k);held_shortcuts_.erase(k);}
+}
+bool App::action_down(int i)const{
+ const auto& bind=controls_[profile()];
+ const bool key=bind.keys[i]!=0&&pressed_.count(bind.keys[i]);
+ // Gameplay stays exclusive; host-only transport shortcuts also accept keys with a pad attached.
+ if(pad_.connected()&&!options_.keyboard_only)return pad_.button(bind.gamepad[i])||pad_.axis_direction(bind.gamepad[i])||(i>=cipher::kButtonCount&&key);
+ return key;
+}
+void App::clear_history(){if(api_)for(auto* state:history_)api_->destroy(state);history_.clear();history_phase_=0;rewinding_=false;}
+void App::remember(){
+ if(avi_.isOpen()||history_phase_++%2)return;
+ auto* state=api_->clone(core_);if(!state)return;
+ try{history_.push_back(state);}catch(...){api_->destroy(state);return;}
+ // 180 two-frame snapshots ~= six seconds. Immutable ROM shared; bounded mutable history.
+ if(history_.size()>180){api_->destroy(history_.front());history_.pop_front();}
+}
+void App::rewind_step(){
+ if(history_.empty())return;
+ auto* state=history_.back();history_.pop_back();api_->destroy(core_);core_=state;
+ api_->audio_mask(core_,audio_mask());api_->buttons(core_,0);
+ int16_t discard[1024];while(api_->audio_read(core_,discard,1024)){}
 }
 void App::read_inputs() {
-    pad_.poll();
+    bool was_connected=pad_.connected();pad_.poll();
     if(config_open_) {
+        if(was_connected!=pad_.connected())render_main();
         if(capture_row_>=0 && capture_device_==1) {
             int b=pad_.newly_pressed_button();
-            if(b>=0) { controls_.gamepad[capture_row_]=b;capture_row_=-1;render_config(); }
+            if(b>=0) { working_[capture_core_].gamepad[capture_row_]=b;capture_row_=-1;render_config(); }
         }
         return;
     }
     if(!core_) return;
+    if(!active()){api_->buttons(core_,0);return;}
     uint8_t mask=0;
     // Hot-plug policy: connected SDL-compatible gamepad takes priority over keyboard;
     // on disconnect the keyboard is used automatically, without restarting emulation.
     for(int i=0;i<cipher::kButtonCount;++i) {
-        bool pressed=pad_.connected()?
-            (pad_.button(controls_.gamepad[i]) || pad_.axis_direction(controls_.gamepad[i])):
-            (pressed_.count(controls_.keys[i])!=0);
+        bool pressed=action_down(i);
         if(pressed) mask |= static_cast<uint8_t>(1u << i);
     }
     api_->buttons(core_,mask);
@@ -607,7 +602,11 @@ void App::drain_audio(){
     while(ready){
         size_t n=api_->audio_read(core_,samples,std::min<size_t>(ready,1024));
         if(!n)break;
-        sound_.push(samples,n);
+        if(avi_.isOpen())avi_.addAudio(samples,int(n));
+        if(!options_.muted){
+            if(running_speed_==100)sound_.push(samples,n);
+            else{int16_t paced[4096];size_t count=0;for(size_t i=0;i<n;++i){audio_phase_+=100;while(audio_phase_>=unsigned(running_speed_)){paced[count++]=samples[i];audio_phase_-=unsigned(running_speed_);}}if(count)sound_.push(paced,count);}
+        }
         ready-=n;
     }
 }
@@ -642,32 +641,39 @@ int App::run(const cipher::frontend::LaunchOptions& launch) {
             read_inputs();
             next_input_poll=now+std::chrono::milliseconds(4);
         }
-        if(core_ && !config_open_){
+        if(active()){
+            bool rw=!avi_.isOpen()&&action_down(8);
+            int speed=rw?100:effective_speed();if(rw!=rewinding_){if(log_speed_)std::cerr<<"Rewind "<<(rw?"start":"end")<<" core="<<api_->model<<" frame="<<api_->frame_count(core_)<<std::endl;rewinding_=rw;audio_phase_=0;sound_.clear();reset_pacing();}if(speed!=running_speed_){running_speed_=speed;audio_phase_=0;sound_.clear();reset_pacing();}
+            auto frame_period=kFramePeriod*100/running_speed_;
             if(now>=next_frame_){
                 // Fixed-deadline scheduling prevents accumulating 1-4ms of
                 // delay per frame. If temporarily late, emulate up to three
                 // frames but present only the newest framebuffer once.
                 unsigned catchup=0;
                 do {
-                    api_->frame(core_);
-                    ++speed_frames_;
-                    next_frame_+=kFramePeriod;
+                    if(rewinding_){rewind_step();}
+                    else{remember();api_->frame(core_);++speed_frames_;
+                    if(avi_.isOpen()){avi_.addFrame(api_->image(core_));if(!avi_.healthy())stop_record();}
+                    drain_audio();}
+                    next_frame_+=frame_period;
                     ++catchup;
                     now=Clock::now();
                 } while(now>=next_frame_ && catchup<3);
                 // Do not fast-forward indefinitely after a window drag,
                 // suspension or slow host frame. Audio stays bounded.
-                if(now>next_frame_+3*kFramePeriod)next_frame_=now+kFramePeriod;
-                update_speed(now);
-                drain_audio();
+                if(now>next_frame_+3*frame_period)next_frame_=now+frame_period;
+                if(!rewinding_)update_speed(now);
                 render_main();
             }
         }else{
             // Paused or idle: never accumulate emulation work.
+            rewinding_=false;
             next_frame_=now;
             speed_epoch_=now;
             speed_frames_=0;
             speed_valid_=false;
+            if(notice_until_!=Clock::time_point{}&&now>=notice_until_){notice_until_={};render_main();}
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
         }
         const auto remaining=next_frame_-Clock::now();
         if(remaining>std::chrono::microseconds(1500)){
@@ -681,9 +687,11 @@ int App::run(const cipher::frontend::LaunchOptions& launch) {
 }
 }
 int main(int argc,char** argv) {
+    if(argc>1&&std::string(argv[1])=="--native-chooser-helper"){try{_exit(cipher::desktop::runNativeChooserHelper(argc,argv));}catch(...){_exit(1);}}
+    if(argc==2 && std::string(argv[1])=="--version"){std::cout<<"CipherGB_GBC " CIPHER_PRODUCT_VERSION "\n";return 0;}
     cipher::frontend::LaunchOptions launch;std::string error;
     if(!cipher::frontend::parse_launch(argc,argv,launch,error)){std::cerr<<error<<'\n';return 2;}
-    if(launch.help){std::cout<<"Usage: CipherGB_GBC [--mapper ROM|MBC1|MB1M|MBC2|MBC3|MBC5] [--ram-bytes N] [--battery] [--rumble] [--timer] [ROM or ZIP]\n"
+    if(launch.help){std::cout<<"CipherGB_GBC " CIPHER_PRODUCT_VERSION "\nUsage: CipherGB_GBC [--mapper ROM|MBC1|MB1M|MBC2|MBC3|MBC5] [--ram-bytes N] [--battery] [--rumble] [--timer] [ROM or ZIP]\n"
         <<"Explicit metadata applies only to the initial ROM; no input files are modified.\n";return 0;}
     App app;return app.run(launch);
 }

@@ -68,6 +68,26 @@ int main(){
  ciphergbc_run_cycles(master,4);
  CHECK(ciphergbc_debug_read(master,0xff01)==0xff);
  CHECK((ciphergbc_debug_read(master,0xff02)&0x80)==0);
+ // CGB serial shifts on divider-aligned edges, not elapsed time from SC.
+ CHECK(ciphergbc_load_rom(master,color.data(),color.size())==0);
+ ciphergbc_debug_write(master,0xff04,0);
+ ciphergbc_run_cycles(master,128);
+ ciphergbc_debug_write(master,0xff01,0);
+ ciphergbc_debug_write(master,0xff02,0x81);
+ ciphergbc_run_cycles(master,380);
+ CHECK(ciphergbc_debug_read(master,0xff01)==0);
+ ciphergbc_run_cycles(master,4);
+ CHECK(ciphergbc_debug_read(master,0xff01)==1);
+ // A falling selected DIV bit clocks the internal half-period latch.
+ CHECK(ciphergbc_load_rom(master,color.data(),color.size())==0);
+ ciphergbc_debug_write(master,0xff04,0);
+ ciphergbc_debug_write(master,0xff01,0);
+ ciphergbc_debug_write(master,0xff02,0x81);
+ ciphergbc_run_cycles(master,384);
+ CHECK(ciphergbc_debug_read(master,0xff01)==0);
+ ciphergbc_debug_write(master,0xff04,0);
+ CHECK(ciphergbc_debug_read(master,0xff01)==1);
+ CHECK((ciphergbc_debug_read(master,0xff02)&0x80)!=0);
  ciphergb_destroy(slave);ciphergbc_destroy(master);
  std::puts("CP20 serial link external/internal clock: PASS");
 }

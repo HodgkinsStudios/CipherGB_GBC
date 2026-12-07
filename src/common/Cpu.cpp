@@ -182,9 +182,19 @@ unsigned Machine::execute(){
   const uint8_t selected=uint8_t(ie_&io_[0x0f]&31);
   int vector=-1;
   for(int i=0;i<5;i++)if(selected&(1u<<i)){vector=i;break;}
+#ifdef CIPHER_ENABLE_CGB
+  // The serial request latch remains in the acknowledge path until the
+  // final dispatch M-cycle; other interrupt sources keep their current
+  // acknowledge timing pending independent hardware verification.
+  if(vector>=0 && vector!=3)io_[0x0f]&=uint8_t(~(1u<<vector));
+#else
   if(vector>=0)io_[0x0f]&=uint8_t(~(1u<<vector));
+#endif
   cpu_write(--cpu_.sp,uint8_t(cpu_.pc));
   cpu_idle();
+#ifdef CIPHER_ENABLE_CGB
+  if(vector==3)io_[0x0f]&=uint8_t(~8u);
+#endif
   cpu_.pc=vector>=0?uint16_t(0x40+vector*8):0;
   return 20;
  }

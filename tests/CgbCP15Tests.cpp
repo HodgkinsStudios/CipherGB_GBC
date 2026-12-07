@@ -36,6 +36,34 @@ int main(){
  need(ciphergbc_debug_cpu(c,&pc_during)==0 && pc_during.pc==pc_before.pc,"CPU held during DMA");
  ciphergbc_run_cycles(c,20);
  need(rd(c,0xff55)==0xff && rd(c,0x800f)==0x3f,"block finished after 32 normal-speed CPU clocks");
+ // ACC010: the CPU remains held for the one-time GDMA command overhead.
+ ciphergbc_run_cycles(c,4);
+ need(ciphergbc_debug_cpu(c,&pc_during)==0 && pc_during.pc==pc_before.pc,"CPU held through GDMA command overhead");
+ ciphergbc_run_cycles(c,4);
+ need(ciphergbc_debug_cpu(c,&pc_during)==0 && pc_during.pc!=pc_before.pc,"CPU resumes after GDMA overhead");
+ // The VRAM address bus masks the upper bits, but the internal DMA
+ // destination counter stops only on full 16-bit rollover.
+ for(const uint16_t dst : {uint16_t(0xdff0),uint16_t(0xfff0)}) {
+  need(ciphergbc_load_rom(c,rom.data(),rom.size())==0,"reset destination overflow test");
+  wr(c,0xff40,0);
+  for(unsigned i=0;i<32;i++)wr(c,uint16_t(0xc000+i),uint8_t(0x40+i));
+  wr(c,0x8000,0x19);
+  set_dma(c,0xc000,dst,1);ciphergbc_run_cycles(c,80);
+  need(rd(c,0x9fff)==0x4f,"first block reaches end of physical VRAM");
+  if(dst==0xdff0){
+   need(rd(c,0x8000)==0x50 && rd(c,0xff55)==0xff,"physical VRAM wrap without counter overflow");
+  }else{
+   need(rd(c,0x8000)==0x19 && rd(c,0xff55)==0x80,"full counter overflow stops and retains remaining count");
+  }
+ }
+ // VRAM DMA cannot read from either OAM or CPU-local HRAM.
+ for(const uint16_t src : {uint16_t(0xfe00),uint16_t(0xff80)}) {
+  need(ciphergbc_load_rom(c,rom.data(),rom.size())==0,"reset invalid DMA source test");
+  wr(c,0xff40,0);
+  for(unsigned i=0;i<16;i++)wr(c,uint16_t(src+i),uint8_t(0x20+i));
+  set_dma(c,src,0x8000,0);ciphergbc_run_cycles(c,40);
+  for(unsigned i=0;i<16;i++)need(rd(c,uint16_t(0x8000+i))==0xff,"invalid source yields open bus, not CPU-local storage");
+ }
  // HBlank VRAM DMA must transfer only one block per visible scanline.
  need(ciphergbc_load_rom(c,rom.data(),rom.size())==0,"reset HBlank test");
  // Start the LCD at a known visible scanline for the HBlank timing test.
