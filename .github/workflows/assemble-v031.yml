@@ -68,13 +68,6 @@ jobs:
           bash scripts/package-linux-release.sh
           cd dist
           sha256sum -c CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CipherGB_GBC-v0.3.1-Linux-x64
-          path: |
-            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip
-            dist/CipherGB_GBC-v0.3.1-Linux-x64.zip.sha256
-          if-no-files-found: error
       - name: Fast-forward main and publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
