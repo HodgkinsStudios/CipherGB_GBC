@@ -1,5 +1,6 @@
+#include "GuiV04Layout.hpp"
 // CP32 X11 integration probe. Spawn under Xvfb with the real frontend running.
-// Expects a temporary synthetic DMG ROM (JP $0100) and empty XDG_CONFIG_HOME.
+// Expects a temporary synthetic DMG ROM (JP $0100) and empty XDG_DATA_HOME.
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <chrono>
@@ -45,11 +46,11 @@ static unsigned long pixel(Display* d,Window w,int x,int y){
  XDestroyImage(image);return result;
 }
 static std::pair<int,int> prefs(){
- const char* xdg=getenv("XDG_CONFIG_HOME");assert(xdg);
- std::ifstream f(std::string(xdg)+"/CipherGB_GBC/options.cfg");
+ const char* xdg=getenv("XDG_DATA_HOME");assert(xdg);
+ std::ifstream f(std::string(xdg)+"/HodgkinsStudios/CipherGB_GBC/Settings/options.cfg");
  std::string version;int boot=-1,pal=-1;
  f>>version>>boot>>pal;
- if(version!="CipherGB_GBC_options_v4")return {-1,-1};
+ if(version!="CipherGB_GBC_options_v5")return {-1,-1};
  return {boot,pal};
 }
 static void expect(bool ok,const char* what){
@@ -59,22 +60,19 @@ int main(){
  Display* d=XOpenDisplay(nullptr);expect(d!=nullptr,"X display");Window w=None;
  for(int i=0;i<80&&!w;++i){w=find_named(d,DefaultRootWindow(d),1100);std::this_thread::sleep_for(std::chrono::milliseconds(50));}
  expect(w!=None,"exact application title");std::this_thread::sleep_for(std::chrono::milliseconds(400));
- // The palette submenu is disabled until boot-GB-in-GBC is selected.
- click(d,w,340,20);click(d,w,340,118);expect(prefs()==std::pair<int,int>(-1,-1),"disabled palette is inert");
- click(d,w,340,89);expect(prefs()==std::pair<int,int>(1,0),"first palette selected by default");
- // Select through Hardware panel (same underlying 12 exclusive presets).
- click(d,w,340,20);click(d,w,340,118);click(d,w,760,38+2*32+3*32+16);expect(prefs()==std::pair<int,int>(1,3),"palette selected and saved");
- click(d,w,22,20);click(d,w,24,88);std::this_thread::sleep_for(std::chrono::milliseconds(500));
+ auto at=[&](int x,int y){click(d,w,x,y);};
+ gui04::pref(at,4);at(350,239);expect(prefs()==std::pair<int,int>(-1,-1),"disabled palette is inert");
+ at(350,188);expect(prefs()==std::pair<int,int>(1,0),"first palette selected by default");
+ at(350,266);expect(prefs()==std::pair<int,int>(1,3),"palette selected and saved");
+ at(990,665);gui04::menu(at,1,1);std::this_thread::sleep_for(std::chrono::milliseconds(500));
  const unsigned long pastel=pixel(d,w,550,330);std::cerr<<"Pastel pixel: "<<std::hex<<pastel<<std::dec<<"\n";expect((pastel&0xffff00ul)==0xffff00ul&&(pastel&255ul)>130ul,"Pastel framebuffer recolored");
  XResizeWindow(d,w,1103,777);XFlush(d);std::this_thread::sleep_for(std::chrono::milliseconds(350));
- // 4x 160x144 image centered in 1103 x 709 available area.
- const int left=(1103-640)/2,top=38+(709-576)/2;
+ // 4x 160x144 image centered in 1103 x 725 available area.
+ const int left=(1103-640)/2,top=28+(725-576)/2;
  for(const auto& pt:std::vector<std::pair<int,int>>{{left,top},{left+639,top},{left,top+575},{left+639,top+575}})expect(pixel(d,w,pt.first,pt.second)==pastel,"nearest-neighbor image edges");
- expect(pixel(d,w,1,400)==0x0a0e16,"centered default preserves aspect ratio");
- click(d,w,340,20);click(d,w,340,118);click(d,w,760,38+2*32+11*32+16);expect(prefs()==std::pair<int,int>(1,11),"last palette persists");
+ expect(pixel(d,w,1,400)==0x000000,"centered default preserves aspect ratio");
+ gui04::pref(at,4);at(1000,320);expect(prefs()==std::pair<int,int>(1,11),"last palette persists");at(1000,722);
  std::this_thread::sleep_for(std::chrono::milliseconds(400));expect(pixel(d,w,550,400)==0,"inverted palette applied live");
- click(d,w,22,20);click(d,w,25,88);std::this_thread::sleep_for(std::chrono::milliseconds(300));expect(pixel(d,w,550,400)==0,"palette survives reset");
- click(d,w,340,20);click(d,w,340,89);expect(prefs()==std::pair<int,int>(0,11),"disabled boot mode retains palette");
- click(d,w,340,20);click(d,w,340,118);expect(prefs()==std::pair<int,int>(0,11),"disabled palette cannot change selection");
- click(d,w,22,20);click(d,w,24,182);std::cout<<"X11 title, palette gating, exclusivity, live palette, aspect ratio and resize PASS\n";XCloseDisplay(d);
+ gui04::menu(at,1,1);std::this_thread::sleep_for(std::chrono::milliseconds(300));expect(pixel(d,w,550,400)==0,"palette survives reset");
+ gui04::pref(at,4);at(350,188);expect(prefs()==std::pair<int,int>(0,11),"disabled boot mode retains palette");at(350,239);expect(prefs()==std::pair<int,int>(0,11),"disabled palette cannot change selection");at(1000,722);gui04::menu(at,0,3);std::cout<<"X11 title, palette gating, exclusivity, live palette, aspect ratio and resize PASS\n";XCloseDisplay(d);
 }

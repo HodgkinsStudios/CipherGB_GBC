@@ -59,3 +59,13 @@ for r in load:
     assert r['id']==c[k]['id']
 assert seen=={(k,m) for k,r in c.items() for m in ('gb','gbc') if r['v031_'+m+'_load_code']!=''}
 print('PASS: 4,630 accuracy chart rows; 3,183 qualified + 37 supplemental records; 1,207 GB comparisons; 1,382 compatibility chart rows; 2,363 loader comparisons')
+
+# Verify focused CP002 evidence is complete and references the historical index.
+overlay = indexed(read(E/'cp002_audio_overlay.csv'))
+assert len(overlay)==94 and set(overlay)<=set(a)
+for model,expected in [('gb',{'PASS':9,'FAIL':3}),('gbc',{'PASS':12})]:
+    records=[r for r in overlay.values() if r[f'cp002_{model}_audio_oracle'].startswith('Blargg')]
+    assert Counter(r[f'cp002_{model}_audio_after'] for r in records)==expected
+assert sum(r['cp002_gb_audio_after']!='NOT_RETESTED' for r in overlay.values())==14
+assert sum(r['cp002_gbc_audio_after']!='NOT_RETESTED' for r in overlay.values())==82
+print('PASS: CP002 focused audio overlay (94 distinct hashes, 96 model/ROM pairs)')

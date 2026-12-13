@@ -48,7 +48,11 @@ uint16_t Machine::apu_period(unsigned ch)const{
 void Machine::apu_trigger(unsigned ch){
  if(!(sound_[0x16]&0x80))return;
  Voice& v=voices_[ch];
- if(v.length==0)v.length=ch==2?256:64;
+ if(v.length==0){
+  v.length=ch==2?256:64;
+  const unsigned nrx4=ch==0?4:ch==1?9:ch==2?0x0e:0x13;
+  if((sound_[nrx4]&0x40)&&(apu_sequence_&1))--v.length;
+ }
  v.on=apu_dac_on(ch);
  // Pulse duty phase survives retriggers on real DMG; wave channel resets its
  // position and noise channel resets its LFSR on a trigger.
@@ -63,8 +67,10 @@ void Machine::apu_trigger(unsigned ch){
   // Even when the sweep period is zero, a nonzero shift performs an
   // immediate overflow probe at trigger (no frequency writeback).
   const unsigned shift=sound_[0]&7;
-  if(shift && !(sound_[0]&8) &&
-     unsigned(v.sweep_shadow)+(v.sweep_shadow>>shift)>2047u)v.on=false;}
+  if(shift){
+   if(sound_[0]&8)v.sweep_negate_used=true;
+   else if(unsigned(v.sweep_shadow)+(v.sweep_shadow>>shift)>2047u)v.on=false;
+  }}
 }
 void Machine::apu_write(uint8_t r,uint8_t value){
  if(r>=0x30){
@@ -97,12 +103,23 @@ void Machine::apu_write(uint8_t r,uint8_t value){
   return;
  }
  if(r>0x25)return;
- if(!(sound_[0x16]&0x80))return;
+ if(!(sound_[0x16]&0x80)){
+  // DMG length registers remain writable with NR52 powered off; duty
+  // bits do not. CGB ignores these writes and clears length on power-off.
+  if(!kColorBuild){
+   if(r==0x11)voices_[0].length=uint16_t(64-(value&63));
+   if(r==0x16)voices_[1].length=uint16_t(64-(value&63));
+   if(r==0x1b)voices_[2].length=uint16_t(256-value);
+   if(r==0x20)voices_[3].length=uint16_t(64-(value&63));
+  }
+  return;
+ }
  // CH1's sweep negation is stateful. Once a subtract calculation has run,
  // clearing NR10's negate bit immediately disables the channel. A retrigger
  // clears this latch (both the monochrome and CGB APU exhibit this quirk).
  if(r==0x10 && (sound_[0]&0x08) && !(value&0x08) &&
     voices_[0].sweep_negate_used)voices_[0].on=false;
+ const bool length_was_enabled=(sound_[r-0x10]&0x40)!=0;
  sound_[r-0x10]=value;
  if(r==0x11)voices_[0].length=uint16_t(64-(value&63));
  if(r==0x16)voices_[1].length=uint16_t(64-(value&63));
@@ -112,8 +129,12 @@ void Machine::apu_write(uint8_t r,uint8_t value){
   unsigned ch=r==0x12?0:r==0x17?1:r==0x1a?2:3;
   if(!apu_dac_on(ch))voices_[ch].on=false;
  }
- if((r==0x14||r==0x19||r==0x1e||r==0x23)&&(value&0x80))
-  apu_trigger(r==0x14?0:r==0x19?1:r==0x1e?2:3);
+ if(r==0x14||r==0x19||r==0x1e||r==0x23){
+  const unsigned ch=r==0x14?0:r==0x19?1:r==0x1e?2:3;
+  auto& v=voices_[ch];
+  if(!length_was_enabled&&(value&0x40)&&(apu_sequence_&1)&&v.length && --v.length==0)v.on=false;
+  if(value&0x80)apu_trigger(ch);
+ }
 }
 void Machine::apu_clock_length(){
  for(unsigned i=0;i<4;i++){
@@ -143,11 +164,11 @@ void Machine::apu_clock_sweep(){
  v.sweep_timer=uint8_t(period?period:8);
  if(!period)return;
  unsigned shift=sound_[0]&7;
- if(!shift)return;
  unsigned delta=v.sweep_shadow>>shift;
  if(sound_[0]&8)v.sweep_negate_used=true;
  int result=int(v.sweep_shadow)+((sound_[0]&8)?-int(delta):int(delta));
  if(result>2047||result<0){v.on=false;return;}
+ if(!shift)return; // calculate for overflow/negate latch; no writeback
  v.sweep_shadow=uint16_t(result);
  sound_[3]=uint8_t(result);sound_[4]=uint8_t((sound_[4]&0xf8)|(result>>8));
  // A second overflow check is made on the newly written shadow period;

@@ -1,4 +1,4 @@
-# CipherGB_GBC — Build and Testing (v0.3.1)
+# CipherGB_GBC — Build and Testing (v0.4)
 
 ## Prerequisites
 
@@ -6,7 +6,7 @@ Ubuntu/Debian example:
 
 ```bash
 sudo apt update
-sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev libgtk-3-0 xvfb xauth unzip python3
+sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev libgtk-3-0 libcairo2 xvfb xauth unzip python3
 ```
 
 Requirements: C++17, CMake ≥ 3.16, X11 and zlib development libraries. SDL2 is dynamically loaded for gamepad and audio support. The GTK3 runtime is needed for the graphical File menu picker; command-line ROM loading does not require it. Headless builds do not require X11 or a display.
@@ -25,7 +25,7 @@ cmake -S . -B build/cores -DCMAKE_BUILD_TYPE=Release -DCIPHER_BUILD_FRONTEND=OFF
 cmake --build build/cores --parallel 4
 ```
 
-The product version is centralized in `include/cipher_version.h`; run `./built/CipherGB_GBC --version` to inspect it. The two libraries use version `0.3.1` and SONAME major `0`. The public C API version is independent of the product version and remains 5; ACC015 adds host channel-mask and clone entry points. Keep the matching executable and libraries together.
+The product version is centralized in `include/cipher_version.h`; run `./built/CipherGB_GBC --version` to inspect it. The two libraries use version `0.4` and SONAME major `0`. The public C API version is independent of the product version and remains 5; ACC015 adds host channel-mask and clone entry points. Keep the matching executable and libraries together.
 
 ## Regression tests
 
@@ -35,15 +35,15 @@ cmake --build build/test --parallel 4
 ctest --test-dir build/test --output-on-failure
 ```
 
-With Python 3 available, the configuration registers 83 headless or 87 frontend-enabled CTests. The helper `bash scripts/build-all.sh` builds and runs the frontend-enabled tests; `bash scripts/build.sh` is its compatibility entry point. `CodeBlocks/CipherGB_GBC.workspace` contains the two core projects and frontend. The Code::Blocks GUI build is not independently verified for this release.
+With Python 3 available, the configuration registers 84 headless or 89 frontend-enabled CTests. The helper `bash scripts/build-all.sh` builds and runs the frontend-enabled tests; `bash scripts/build.sh` is its compatibility entry point. `CodeBlocks/CipherGB_GBC.workspace` contains the two core projects and frontend. The Code::Blocks GUI build is not independently verified for this release.
 
 ## Release preparation verification
 
-See [Release verification](RELEASE_VERIFICATION.md) for the actual v0.3.1 candidate build, exact core hashes, native/GUI verification, loader recheck and limits. Code::Blocks IDE build remains independently unverified.
+See [CP003 storage verification](STORAGE_VERIFICATION_CP003.md), [CP002 audio verification](AUDIO_VERIFICATION_CP002.md) and [0.4 UI release verification](RELEASE_VERIFICATION_v0.4.md) for candidate evidence and [0.3.1 historical verification](RELEASE_VERIFICATION.md) for earlier external results. Code::Blocks IDE build remains independently unverified.
 
 ## Linux x64 release packaging
 
-After a verified Release build, run `bash scripts/package-linux-release.sh`. This packages only the executable, both shared-library version sets, release notes, user guide, legal notes and helper license; it verifies the extracted version, dependency resolution and ZIP integrity and writes a SHA-256 manifest. It never publishes. The owner-authorized `.github/workflows/v031-linux-release.yml` builds, tests and verifies an Ubuntu ZIP, then publishes the v0.3.1 prerelease only on main when the workflow file changes or on manual dispatch. It refuses to overwrite an existing tag. Normal CI remains separate. See [publication checklist](RELEASE_VERIFICATION.md).
+After a verified Release build, run `bash scripts/package-linux-release.sh`. This packages only the executable, both shared-library version sets, release notes, user guide, legal notes and helper license; it verifies the extracted version, dependency resolution and ZIP integrity and writes a SHA-256 manifest. It never publishes. The historical v0.3.1 publication workflow is retained as reference and must not be dispatched for v0.4. The v0.4 prerelease workflow builds on Ubuntu 24.04, runs native and GUI checks (including storage migration), verifies the package, and publishes the prerelease only if the gates pass. Normal CI remains separate.
 
 ## External ROM evaluation
 
@@ -71,4 +71,4 @@ These scripts exercise core switching, rendering, controller configuration, ZIP 
 
 ## Clean source tree
 
-Build output is generated under `build/` and `built/`. Keep these directories, caches, temporary logs, ROMs, firmware, user data and generated results outside source releases. The v0.3.1 package includes source, documentation, artwork, reusable tests and build helpers only.
+Build output is generated under `build/` and `built/`. Keep these directories, caches, temporary logs, ROMs, firmware, user data and generated results outside source releases. The v0.4 source package includes source, documentation, artwork, reusable tests and build helpers only.

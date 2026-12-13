@@ -14,7 +14,7 @@ def main():
     p.add_argument('--output', required=True, type=pathlib.Path)
     a=p.parse_args()
     apis={}
-    for core,lib in [('gb','libCipherGB_Core.so.0.3.1'),('gbc','libCipherGBC_Core.so.0.3.1')]:
+    for core,lib in [('gb','libCipherGB_Core.so.0'),('gbc','libCipherGBC_Core.so.0')]:
         dll=ctypes.CDLL(str((a.built_dir/lib).resolve())); prefix='cipher'+core
         create=getattr(dll,prefix+'_create');create.restype=ctypes.c_void_p
         load=getattr(dll,prefix+'_load_rom');load.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_size_t];load.restype=ctypes.c_int

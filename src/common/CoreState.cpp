@@ -286,9 +286,10 @@ void Machine::reset(){
  sound_[6]=0x3f;sound_[9]=0xbf;sound_[0x0a]=0x7f;sound_[0x0b]=0xff;sound_[0x0c]=0x9f;
  sound_[0x0e]=0xbf;sound_[0x10]=0xff;sound_[0x13]=0xbf;
  sound_[0x14]=0x77;sound_[0x15]=0xf3;sound_[0x16]=0x80;
- // On CGB the boot tone's envelope has expired at handoff even though
- // channel 1 remains enabled in NR52. Do not expose a fresh PCM pulse.
- voices_[0].on=true;voices_[0].volume=kColorBuild?0:15;
+ // The boot tone has already faded at cartridge handoff on DMG and CGB.
+ // Preserve NR52's enabled bit without replaying a fresh pulse. Real BIOS
+ // execution below still starts from powered-off APU state.
+ voices_[0].on=true;voices_[0].volume=0;
 #ifdef CIPHER_ENABLE_CGB
  // Mainline CGB boot hands off in VBlank (LY=$90). Model its coarse
  // LCD phase when bypassing BIOS; exact sub-line/divider phase remains

@@ -1,8 +1,5 @@
 name: v0.3.1 Linux x64 prerelease
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/v031-linux-release.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +15,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Require historical version
+        run: grep -Fx '#define CIPHER_PRODUCT_VERSION "0.3.1"' include/cipher_version.h
       - name: Install dependencies
         run: |
           sudo apt-get update

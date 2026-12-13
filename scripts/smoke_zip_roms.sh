@@ -26,6 +26,7 @@ c++ -std=c++17 -Wall -Wextra "$ROOT/tests/ZipRomGuiExit.cpp" -lX11 -o "$TMP/exit
 for pair in 'test-dmg.zip GB' 'test-cgb.ZIP GBC'; do
     read -r archive model <<< "$pair"
     logfile="$TMP/$archive.log"
+    export XDG_DATA_HOME="$TMP/data-$archive"
     export ZIP_SMOKE_BIN="$ROOT/built/CipherGB_GBC" ZIP_SMOKE_ROM="$TMP/$archive" ZIP_SMOKE_EXIT="$TMP/exit_gui" ZIP_SMOKE_LOG="$logfile"
     timeout 12s xvfb-run -a bash -c '
         set -e
@@ -36,7 +37,8 @@ for pair in 'test-dmg.zip GB' 'test-cgb.ZIP GBC'; do
         wait "$pid"
     '
     grep -q "ROM loaded: core=$model .* source=ZIP entry=rom/test.g" "$logfile" || { cat "$logfile"; exit 1; }
-    test -f "$TMP/$archive.sav" || { echo "Missing ZIP battery save for $archive"; exit 1; }
-    test "$(wc -c < "$TMP/$archive.sav")" = 8192 || { echo "Unexpected battery save size"; exit 1; }
+    save=$(find "$XDG_DATA_HOME/HodgkinsStudios/CipherGB_GBC/Saves" -name "$archive.sav" -type f)
+    test -n "$save" && test ! -e "$TMP/$archive.sav" || { echo "Missing central ZIP battery save for $archive"; exit 1; }
+    test "$(wc -c < "$save")" = 8192 || { echo "Unexpected battery save size"; exit 1; }
     echo "PASS: $archive -> $model, clean exit, 8192-byte battery save"
 done

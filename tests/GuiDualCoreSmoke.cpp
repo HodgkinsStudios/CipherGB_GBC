@@ -1,3 +1,4 @@
+#include "GuiV04Layout.hpp"
 // Verify the Config toggle only changes GB -> GBC on Reset, then reverts.
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -37,18 +38,19 @@ int main(){
  Display* d=XOpenDisplay(nullptr);if(!d)return 1;
  Window w=0;for(int i=0;i<70&&!w;++i){w=find(d,DefaultRootWindow(d));std::this_thread::sleep_for(std::chrono::milliseconds(50));}
  if(!w)return 2;
+ auto at=[&](int x,int y){click(d,w,x,y);};
  unsigned long gb=pixel(d,w);
- click(d,w,340,20);click(d,w,340,89); // Config checkbox
+ gui04::boot(at); // Config checkbox
  unsigned long unchanged=pixel(d,w);
  if(unchanged!=gb){std::cerr<<"Changed core before reset!\n";return 3;}
- click(d,w,22,20);click(d,w,25,87); // File / Reset
+ gui04::menu(at,1,1); // File / Reset
  unsigned long gbc=pixel(d,w);
  if(gbc==gb){std::cerr<<"Reset did not switch core (pixel="<<std::hex<<gb<<")\n";return 4;}
- click(d,w,340,20);click(d,w,340,89);
- click(d,w,22,20);click(d,w,25,87);
+ gui04::boot(at);
+ gui04::menu(at,1,1);
  unsigned long gb2=pixel(d,w);
  if(gb2!=gb){std::cerr<<"Reset did not switch back ("<<std::hex<<gb2<<" != "<<gb<<")\n";return 5;}
- click(d,w,22,20);click(d,w,25,182); // Exit
+ gui04::menu(at,0,3); // Exit
  std::cout<<"GB -> GBC -> GB core switching GUI PASS ("<<std::hex<<gb<<" -> "<<gbc<<" -> "<<gb2<<")\n";
  XCloseDisplay(d);
 }

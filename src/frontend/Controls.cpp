@@ -1,5 +1,6 @@
 // CipherGB — Created by Jacob Hodgkins
 #include "Controls.hpp"
+#include "RuntimePaths.hpp"
 #include "Gamepad.hpp"
 #include <X11/Xlib.h>
 #include <filesystem>
@@ -18,17 +19,12 @@ ControlSettings ControlSettings::defaults() {
     return x;
 }
 std::string ControlSettings::settings_path(bool gbc) {
-    const char* xdg = std::getenv("XDG_CONFIG_HOME");
-    std::string base;
-    if(xdg && *xdg) base = xdg;
-    else { const char* home = std::getenv("HOME"); base = home ? std::string(home) + "/.config" : "."; }
-    return base + (gbc?"/CipherGB_GBC/controls_gbc.cfg":"/CipherGB_GBC/controls.cfg");
+    return frontend::paths::setting(gbc?"controls_gbc.cfg":"controls.cfg").string();
 }
 bool ControlSettings::save(bool gbc) const {
     std::filesystem::path p = settings_path(gbc);
     std::error_code ec;
-    std::filesystem::create_directories(p.parent_path(), ec);
-    if(ec) return false;
+    if(!frontend::paths::prepare(p)) return false;
     auto temp=p;temp+=".tmp";
     std::ofstream f(temp, std::ios::trunc);
     if(!f) return false;
@@ -39,13 +35,11 @@ bool ControlSettings::save(bool gbc) const {
 }
 ControlSettings ControlSettings::load(bool gbc) {
     auto out = defaults();
-    std::ifstream f(settings_path(gbc));
+    namespace paths=frontend::paths;
+    auto current=paths::read_path(settings_path(gbc),paths::legacy_setting(gbc?"controls_gbc.cfg":"controls.cfg"));
+    if(!gbc)current=paths::read_path(current,paths::legacy_setting("controls.cfg",true));
+    std::ifstream f(current);
     if(!f && gbc)return load(false);
-    if(!f){
-        const std::string current=settings_path();
-        const auto old=current.rfind("/CipherGB_GBC/");
-        if(old!=std::string::npos)f.open(current.substr(0,old)+"/CipherGB/controls.cfg");
-    }
     std::string header;
     if(!std::getline(f, header) || (header != "CipherGB_controls_v1" && header != "CipherGB_controls_v2" && header != "CipherGB_controls_v3")) return out;
     auto test = out;

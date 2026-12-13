@@ -12,7 +12,7 @@ using Run = void(*)(CipherCore*,uint32_t);
 static void test(CipherCore*c,Write wr,Read rd,Run run){
  VERIFY(c!=nullptr);
  wr(c,0xff26,0x80);
- wr(c,0xff10,0x19); // NR10 period=1, negate=1, shift=1
+ wr(c,0xff10,0x18); // period=1, negate=1, shift=0: no trigger calculation
  wr(c,0xff12,0xf0); // CH1 DAC on
  wr(c,0xff13,0xe8); // 1000 = 0x3e8
  wr(c,0xff14,0x83); // CH1 trigger
@@ -26,12 +26,15 @@ static void test(CipherCore*c,Write wr,Read rd,Run run){
  wr(c,0xff10,0x11); // Once subtraction was used, this instantly kills CH1.
  VERIFY(!(rd(c,0xff26)&1));
  // Trigger clears the used-negation latch.
- wr(c,0xff10,0x19);
+ wr(c,0xff10,0x18);
  wr(c,0xff13,0xe8);
  wr(c,0xff14,0x83);
  VERIFY(rd(c,0xff26)&1);
  wr(c,0xff10,0x11);
  VERIFY(rd(c,0xff26)&1);
+ // With a nonzero shift, the immediate negate calculation also sets the latch.
+ wr(c,0xff10,0x19);wr(c,0xff13,0xe8);wr(c,0xff14,0x83);
+ VERIFY(rd(c,0xff26)&1);wr(c,0xff10,0x11);VERIFY(!(rd(c,0xff26)&1));
 }
 int main(){
  std::vector<uint8_t> rom(32768,0);rom[0x143]=0x80;

@@ -13,7 +13,7 @@ rom=bytearray(32768)
 rom[0x100:0x103]=b'\xc3\x00\x01'
 Path(sys.argv[1]).write_bytes(rom)
 PY
-for name in GuiAppearanceSmoke GuiSmoke GuiPixelSmoke GuiDualCoreSmoke ZipRomGuiExit GuiDesktopFeatures GuiHostFeatures; do
+for name in GuiAppearanceSmoke GuiSmoke GuiPixelSmoke GuiDualCoreSmoke ZipRomGuiExit GuiDesktopFeatures GuiHostFeatures GuiPreferencesSmoke; do
     c++ -std=c++17 -O2 "$ROOT/tests/$name.cpp" -lX11 -o "$TEMP/$name"
     mkdir -p "$TEMP/config-$name"
     export CIPHER_CP32_TEMP="$TEMP" CIPHER_CP32_TEST="$name"
@@ -29,4 +29,4 @@ for name in GuiAppearanceSmoke GuiSmoke GuiPixelSmoke GuiDualCoreSmoke ZipRomGui
         timeout 28s "$CIPHER_CP32_TEMP/$CIPHER_CP32_TEST"
     ' _ "$ROOT"
 done
-echo 'CP32 GUI: 7/7 X11 integrations PASS'
+echo '0.4 GUI: 8/8 X11 integrations PASS'

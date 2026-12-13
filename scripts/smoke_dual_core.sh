@@ -9,7 +9,7 @@ import sys
 r=bytearray(32768);r[0x100:0x102]=b'\x18\xfe';r[0x134:0x13a]=b'TOGGLE'
 open(sys.argv[1],'wb').write(r)
 PY
-GUI_SMOKE_ROOT="$ROOT" ROM_PATH="$TMP/test.gb" XDG_CONFIG_HOME="$TMP/settings" xvfb-run -a bash -c '
+GUI_SMOKE_ROOT="$ROOT" ROM_PATH="$TMP/test.gb" XDG_CONFIG_HOME="$TMP/settings" XDG_DATA_HOME="$TMP/data" xvfb-run -a bash -c '
 export SDL_AUDIODRIVER=dummy
 "$GUI_SMOKE_ROOT/built/CipherGB_GBC" "$ROM_PATH" & pid=$!
 trap '\''kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :'\'' EXIT

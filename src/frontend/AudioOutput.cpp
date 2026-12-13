@@ -25,7 +25,8 @@ AudioOutput::AudioOutput(){
  AudioSpec want{};want.freq=32768;want.channels=1;want.format=0x8010;want.samples=1024;
  AudioSpec got{};
  device_=open_(nullptr,0,&want,&got,0);
- if(device_!=0)pause_(device_,0);
+ // SDL opens the device paused. Queue two device periods before starting.
+ if(device_!=0)prefill_bytes_=std::max<uint32_t>(1024,got.samples)*2u*sizeof(int16_t);
 }
 AudioOutput::~AudioOutput(){
  if(device_&&close_)close_(device_);
@@ -35,8 +36,10 @@ AudioOutput::~AudioOutput(){
 void AudioOutput::push(const int16_t* data,size_t n){
  if(!device_||!data||!n)return;
  // Cap playback latency at ~250ms when the window loses scheduling time.
- if(queued_(device_)>32768u/2u){clear_(device_);}
- queue_(device_,data,uint32_t(std::min<size_t>(n,8192)*sizeof(int16_t)));
+ const auto pending=queued_(device_);
+ if(pending>32768u/2u || (primed_&&pending==0))clear();
+ if(queue_(device_,data,uint32_t(std::min<size_t>(n,8192)*sizeof(int16_t)))!=0){clear();return;}
+ if(!primed_&&queued_(device_)>=prefill_bytes_){primed_=true;pause_(device_,0);}
 }
-void AudioOutput::clear(){if(device_)clear_(device_);}
+void AudioOutput::clear(){if(device_){pause_(device_,1);clear_(device_);primed_=false;}}
 }

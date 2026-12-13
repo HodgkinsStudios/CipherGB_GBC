@@ -1,0 +1,2 @@
+4e1274a8c50e8d0dff03d7b21e15b8c87599a078d9e6bc00838ccfa89d106596  built/libCipherGB_Core.so.0.4
+f56a3772261cf957acaec7f96b2f82b4d090545d44cbaf35645e994b1ca12660  built/libCipherGBC_Core.so.0.4

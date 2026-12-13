@@ -1,3 +1,4 @@
+#include "GuiV04Layout.hpp"
 // CipherGB_GBC — HodgkinsStudios. Terminate a real X11 frontend cleanly.
 #include <X11/Xlib.h>
 #include <chrono>
@@ -34,7 +35,7 @@ int main(){
         if(!w)std::this_thread::sleep_for(std::chrono::milliseconds(25));}
     if(!w){std::cerr<<"Game frontend not found\n";XCloseDisplay(d);return 3;}
     std::this_thread::sleep_for(std::chrono::milliseconds(120));
-    click(d,w,24,18);std::this_thread::sleep_for(std::chrono::milliseconds(80));
-    click(d,w,26,182);std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    click(d,w,gui04::menuX(0),14);std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    click(d,w,gui04::menuX(0),gui04::rowY(3));std::this_thread::sleep_for(std::chrono::milliseconds(50));
     XCloseDisplay(d);return 0;
 }
