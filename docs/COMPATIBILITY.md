@@ -1,6 +1,10 @@
-# CipherGB_GBC v0.3.1 — ROM compatibility and loader verification
+# CipherGB_GBC — Game compatibility
 
-> **v0.4 desktop update (December 12, 2026):** GB and GBC core sources and public API are unchanged. Both Release libraries were rebuilt byte-identical to the v0.3.1 parent on the same toolchain. A fresh v0.4 loader-only recheck of all 2,363 eligible combinations (1,382 SHA-256-verified ROMs) matched the historical loader return codes exactly: 979/981 GB and 1,380/1,382 GBC accepted; four known loader rejections unchanged. The tables below retain their original historical startup verdicts and qualification; no fresh title-screen/gameplay sweep is claimed. New loader evidence is in `verification/v0.4/compatibility_load_v04.csv`. See [v0.4 verification](RELEASE_VERIFICATION_v0.4.md).
+[Documentation index](README.md) · [Project README](../README.md)
+
+The documented collection contains 1,382 unique cartridge hashes and 2,363 eligible core/ROM combinations. It is not exhaustive. Historical startup results and subsequent loader-only verification are reported separately.
+
+> **v0.4 initial desktop verification (December 12, 2026):** At CP001, GB and GBC core sources and public API were unchanged. Both Release libraries were rebuilt byte-identical to the v0.3.1 parent on the same toolchain. A fresh v0.4 loader-only recheck of all 2,363 eligible combinations (1,382 SHA-256-verified ROMs) matched the historical loader return codes exactly: 979/981 GB and 1,380/1,382 GBC accepted; four known loader rejections unchanged. The tables below retain their original historical startup verdicts and qualification; no fresh title-screen/gameplay sweep is claimed. New loader evidence is in `verification/v0.4/compatibility_load_v04.csv`. See [v0.4 verification](RELEASE_VERIFICATION_v0.4.md).
 
 **HodgkinsStudios** · Linux / C++17 · Release candidate ACC015; loader recheck 2026-12-06
 
