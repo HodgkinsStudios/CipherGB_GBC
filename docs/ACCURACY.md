@@ -1,10 +1,16 @@
 # CipherGB_GBC — Hardware accuracy
 
+[Documentation index](README.md) · [Project README](../README.md)
+
+## Scope
+
+The historical diagnostic register contains 4,630 distinct test ROM hashes. Results are model-specific and depend on the applicable test oracle. Focused v0.4 evidence is reported separately from historical tracking.
+
 > **v0.4 desktop update (December 12, 2026):** At CP001, GB and GBC core sources and public API were unchanged; both Release libraries were byte-identical to the v0.3.1 parent on the same toolchain. CP002 subsequently changes APU behavior in both cores (API unchanged). The hash-indexed tables below retain their original historical verdicts and qualification; no fresh full external ROM sweep is claimed. See [v0.4 verification](RELEASE_VERIFICATION_v0.4.md).
 
 **Release candidate (ACC015, host-control update)** · CGB-C and DMG-C reference profiles where applicable. Results are ROM-, oracle- and model-specific, not a hardware-completeness score.
 
-## CP002 — audio startup and focused APU accuracy (December 12, 2026)
+## v0.4 audio and APU verification (December 12, 2026)
 
 Fresh Blargg memory-signature results: DMG 3 PASS / 8 FAIL / 1 UNVERIFIED → **9 PASS / 3 FAIL / 0 UNVERIFIED**; CGB 8 PASS / 3 FAIL / 1 UNVERIFIED → **12 PASS / 0 FAIL / 0 UNVERIFIED**. No prior PASS lost. SameSuite 70 CGB raw signature checks: 10 → 11 PASS_SIGNATURE; 2 applicable DMG checks: 1 → 1 PASS_SIGNATURE. Non-passing SameSuite raw results remain UNVERIFIED in this comparison because silicon targets vary. The 24 Blargg and 72 SameSuite model/ROM pairs are recorded in the hash-keyed [CP002 audio evidence overlay](accuracy/release/cp002_audio_overlay.csv) alongside the unchanged 4,630-row [historical accuracy index](ACCURACY_RESULTS.csv). Run `python3 scripts/merge-audio-index.py /path/to/expanded.csv` to reproduce CP002’s combined columns. Historical counts below are not regraded; fresh CP002 evidence supersedes old inconclusive records only for the explicitly retested model/hash. See [audio verification](AUDIO_VERIFICATION_CP002.md).
 
