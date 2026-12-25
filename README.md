@@ -2,7 +2,7 @@
   <img src="assets/CipherGB_GBC_Logo.png" width="144" alt="CipherGB_GBC logo" />
 </p>
 <h1 align="center">CipherGB_GBC</h1>
-<p align="center"><strong>Game Boy and Game Boy Color emulation for Linux</strong><br />Independent C++17 hardware cores · X11 desktop frontend · Reproducible hardware testing</p>
+<p align="center"><strong>Game Boy and Game Boy Color emulation for Linux</strong><br />C++17 / X11</p>
 <p align="center">
   <a href="https://github.com/HodgkinsStudios/CipherGB_GBC/releases"><img alt="Source version v0.4" src="https://img.shields.io/badge/version-v0.4-2563eb?style=flat-square" /></a>
   <img alt="Linux x86-64" src="https://img.shields.io/badge/platform-Linux%20x86--64-475569?style=flat-square" />
@@ -14,38 +14,38 @@
   <a href="https://github.com/HodgkinsStudios/CipherGB_GBC/releases"><strong>Download</strong></a> ·
   <a href="docs/USER_GUIDE.md">User guide</a> ·
   <a href="docs/BUILD_AND_TEST.md">Build from source</a> ·
-  <a href="#documentation">Documentation</a> ·
+  <a href="docs/README.md">Documentation</a> ·
   <a href="docs/RELEASE_NOTES_v0.4.md">Release notes</a> ·
   <a href="#compatibility">Compatibility</a>
 </p>
 
 ## Overview
 
-CipherGB_GBC is an independent Game Boy (DMG) and Game Boy Color (CGB) emulator for Linux by HodgkinsStudios. It uses two independently compiled, model-specific C++17 shared libraries, with separate C APIs and a unified X11 desktop frontend. Development emphasizes hardware behavior, cartridge compatibility and reproducible, hash-indexed test evidence.
+CipherGB_GBC is a Game Boy and Game Boy Color emulator for Linux written in C++17. It uses separate model-specific emulation libraries with independent C APIs and a unified X11 desktop frontend.
 
-| Blargg sound singles (GB / GBC) | Historical startup compatibility | Native regressions |
+| Blargg sound tests (GB / GBC) | Historical startup compatibility | Native regressions |
 | :---: | :---: | :---: |
-| **9 / 12 · 12 / 12** | **87.98%** (2,079 / 2,363) | **89 / 89** |
+| **9 / 12 · 12 / 12** | **2,079 / 2,363 (87.98%)** | **89 / 89** |
 
-Startup results are from v0.3; sound and native regression figures are from the documented v0.4 CP002/CP003 verification. None is a universal hardware accuracy score.
+Startup results are from v0.3; sound and regression results are from v0.4 verification.
 
-## What's new in 0.4
+**Source version:** v0.4.
 
-- CipherNES-style desktop redesign with six menus, Light/Dark/System appearance, unified preferences and independent GB/GBC controller profiles.
-- Improved APU startup and channel behavior: Blargg sound singles increased from 3/12 to 9/12 on GB and from 8/12 to 12/12 on GBC, with no previous passing sound test lost.
-- Independent audio channel controls, improved host audio buffering, bounded rewind, and PNG/AVI capture with recording safeguards.
-- Centralized runtime storage for settings, SRAM, RTC data and captures, with non-destructive legacy save fallback.
-- Verified 89/89 native regressions and 8/8 X11 integrations on the completed local CP003 retry.
+**Platform support:** Linux (x86-64, X11 or XWayland).
 
-[Release notes](docs/RELEASE_NOTES_v0.4.md) · [Desktop verification](docs/RELEASE_VERIFICATION_v0.4.md) · [Audio verification](docs/AUDIO_VERIFICATION_CP002.md) · [Storage verification](docs/STORAGE_VERIFICATION_CP003.md)
+## Release highlights — v0.4
+
+- Updated desktop interface with unified preferences and Light, Dark and System themes.
+- Improved audio startup and channel behavior on both cores.
+- Added independent audio controls, improved host buffering and recording safeguards.
+- Centralized user data storage with non-destructive legacy save fallback.
+- Recorded 89 passing native regressions and eight passing X11 integration checks.
+
+[Release notes](docs/RELEASE_NOTES_v0.4.md) · [Release verification](docs/RELEASE_VERIFICATION_v0.4.md)
 
 ## Desktop experience
 
-A compact desktop interface with native ROM selection, aspect-preserving integer scaling, fullscreen and stretched fullscreen, per-core controller remapping, twelve GBC compatibility palettes, pause, speed controls, rewind, screenshots and video recording.
-
-[Controller configuration](assets/screenshots/desktop-controller.png) · [Preferences](assets/screenshots/desktop-preferences.png) · [Dark appearance](assets/screenshots/desktop-dark-idle.png) · [Audio configuration](assets/screenshots/desktop-audio.png)
-
-Screenshots are captured from the actual frontend, not concept art; cartridge demonstrations use a synthetic test ROM.
+The desktop supports configurable keyboard and gamepad input, separate GB/GBC profiles, integer scaling, fullscreen modes, compatibility palettes, rewind and video recording. See the [user guide](docs/USER_GUIDE.md) for configuration and controls.
 
 ## Compatibility
 
@@ -56,7 +56,7 @@ Screenshots are captured from the actual frontend, not concept art; cartridge de
 | UNVERIFIED | 110 | 170 | 280 | 11.85% |
 | **Total eligible combinations** | **981** | **1,382** | **2,363** | **100.00%** |
 
-The inventory contains 1,382 distinct SHA-256 cartridge hashes from 1,620 archive entries; 238 exact duplicates were excluded. Original GB and dual-mode cartridges can be eligible on both cores, so the combined denominator counts core/ROM combinations rather than unique games.
+Compatibility testing covers 1,382 distinct SHA-256 cartridge hashes from 1,620 archive entries; 238 exact duplicates were excluded. Original GB and dual-mode cartridges can be eligible on both cores, so the combined denominator counts core/ROM combinations rather than unique games. The collection is not exhaustive; additional releases, revisions, translations and homebrew may remain untested.
 
 ### Loader verification
 
@@ -66,32 +66,34 @@ The inventory contains 1,382 distinct SHA-256 cartridge hashes from 1,620 archiv
 | GBC | 1,382 | 1,380 | 2 |
 | **Combined** | **2,363** | **2,359** | **4** |
 
-All automatic loader return codes matched the historical baseline during the v0.3.1 and v0.4 CP001 rechecks. A loader acceptance is not a startup pass. No fresh full title-screen sweep was performed for v0.4. A startup PASS indicates a recognizable title, menu or equivalent milestone, not full gameplay. Dump warnings are retained separately and do not independently establish corruption.
+Loader results matched the historical baseline during subsequent verification. Loader acceptance is not a startup pass; the startup verdicts remain historical. A startup PASS indicates a recognizable title, menu or equivalent milestone, not full gameplay. Dump warnings are retained separately and do not independently establish corruption.
 
 [Complete compatibility register](docs/COMPATIBILITY.md) · [Per-ROM results and SHA-256 hashes](docs/COMPATIBILITY_RESULTS.csv)
 
 ## Hardware accuracy
 
-| Diagnostic tracking | PASS | FAIL / outstanding | UNVERIFIED | LOAD_BLOCKED | MODEL_MISMATCH |
+| Diagnostic tracking | Pass | Fail / outstanding | Unverified | Load blocked | Model mismatch |
 |---|---:|---:|---:|---:|---:|
 | GB (v0.3 historical) | 1,093 | 114 | 1,371 | 324 | 100 |
 | GBC (v0.3 historical) | 1,964 | 1,256 | 722 | 0 | 688 |
-| GBC (v0.3.1 cumulative tracking) | **2,282** | **938** | 722 | 0 | 688 |
+| GBC (v0.3.1 cumulative) | 2,282 | 938 | 722 | 0 | 688 |
 
-The GBC accuracy series resolved **318 original failures** (25.32% of the original 1,256). Its ACC015 qualified run recorded 2,203 PASS, 928 FAIL and 52 UNVERIFIED across 3,183 ROMs. Another 37 checks yielded 36 PASS and one unchanged visual difference; 1,410 other rows were not rerun. Ten originally failing cases remain inconclusive and are included in the outstanding tracking count. The GB register excludes 1,628 non-applicable entries.
+The GBC accuracy series resolved 318 of the original 1,256 failures. Ten originally failing cases remain inconclusive and are included in the outstanding count. The GB register excludes 1,628 non-applicable entries.
 
 ### Focused v0.4 verification
 
-| Check | Previous | Documented v0.4 result |
+| Check | Previous | Recorded result |
 |---|---:|---:|
-| Blargg GB sound singles | 3 / 12 | **9 / 12** |
-| Blargg GBC sound singles | 8 / 12 | **12 / 12** |
-| Native CTest regressions | — | **89 / 89** |
-| X11 integrations (completed retry) | — | **8 / 8** |
+| Blargg GB sound singles | 3 / 12 | 9 / 12 |
+| Blargg GBC sound singles | 8 / 12 | 12 / 12 |
+| Native CTest regressions | — | 89 / 89 |
+| X11 integration checks | — | 8 / 8 |
 
-CP002 also improved CGB SameSuite raw signature matches from 10 to 11 of 70; non-passing signature checks remain unverified for that comparison. CP003 preserved CP002 core binaries in its local verification. Historical registers are cumulative and model-specific; focused v0.4 evidence is maintained separately by hash rather than implying a fresh full hardware-oracle sweep.
+CGB SameSuite raw signature matches also improved from 10 to 11 of 70; non-passing signatures remain unverified in that comparison.
 
-[Accuracy and reproduction](docs/ACCURACY.md) · [Full diagnostic register](docs/ACCURACY_RESULTS.csv) · [CP002 evidence overlay](docs/accuracy/release/cp002_audio_overlay.csv) · [System completeness audit](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md)
+The [accuracy documentation](docs/ACCURACY.md) identifies the diagnostic suites, 4,630 distinct test ROM hashes, model-specific results, verification methodology and supporting evidence. Historical tracking and focused v0.4 results are reported separately; neither establishes a universal hardware accuracy percentage.
+
+[Diagnostic ROM register](docs/ACCURACY_RESULTS.csv) · [Focused audio evidence](docs/accuracy/release/cp002_audio_overlay.csv) · [Hardware completeness](docs/SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md)
 
 ## Getting started
 
@@ -144,9 +146,7 @@ Original GB games normally use the GB core. Enable **Boot GB ROM in GBC** in Emu
 | Rewind / fast-forward | Hold grave (backtick) / Tab |
 | Configure keyboard or controller | Settings → Controller configuration |
 
-Default generated runtime data is stored under `~/.local/share/HodgkinsStudios/CipherGB_GBC/` (honoring an absolute `XDG_DATA_HOME` override), with separate `Settings/`, `Saves/`, `Screenshots/` and `Videos/` directories. Legacy cartridge-adjacent SRAM and RTC files are read as fallback when central saves are absent and are left intact. Moving a ROM changes its central save identity; back up important saves before upgrading. Custom recording directories remain supported.
-
-See the [user guide](docs/USER_GUIDE.md) for controller setup, boot ROMs, capture formats, compatibility palettes and all shortcuts.
+See the [user guide](docs/USER_GUIDE.md) for configuration, save file locations, boot ROMs, recording and shortcuts.
 
 ## Known limitations
 
@@ -169,6 +169,8 @@ See the [user guide](docs/USER_GUIDE.md) for controller setup, boot ROMs, captur
 | [v0.3.1 release notes](docs/RELEASE_NOTES_v0.3.1.md) · [v0.3 release notes](docs/RELEASE_NOTES_v0.3.md) | [Release verification and checklist](docs/RELEASE_VERIFICATION.md) |
 | [Contributing](CONTRIBUTING.md) | [Legal and attribution](docs/LEGAL_AND_ATTRIBUTION.md) |
 | [Runtime storage verification](docs/STORAGE_VERIFICATION_CP003.md) | [Audio verification](docs/AUDIO_VERIFICATION_CP002.md) |
+
+See the [documentation index](docs/README.md) for additional technical references and historical records.
 
 ## Reporting issues
 
