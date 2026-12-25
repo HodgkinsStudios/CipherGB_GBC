@@ -43,8 +43,6 @@ Startup results are from v0.3; sound and native regression figures are from the 
 
 A compact desktop interface with native ROM selection, aspect-preserving integer scaling, fullscreen and stretched fullscreen, per-core controller remapping, twelve GBC compatibility palettes, pause, speed controls, rewind, screenshots and video recording.
 
-<p align="center"><img src="assets/screenshots/desktop-idle.png" width="700" alt="CipherGB_GBC desktop interface" /></p>
-
 [Controller configuration](assets/screenshots/desktop-controller.png) · [Preferences](assets/screenshots/desktop-preferences.png) · [Dark appearance](assets/screenshots/desktop-dark-idle.png) · [Audio configuration](assets/screenshots/desktop-audio.png)
 
 Screenshots are captured from the actual frontend, not concept art; cartridge demonstrations use a synthetic test ROM.
