@@ -1,6 +1,8 @@
-# CipherGB_GBC — User Guide (v0.4)
+# CipherGB_GBC — User guide
 
-**Platform:** Linux/X11 (including compatible Xwayland sessions). The redesigned CipherNES-style desktop uses native X11 and optional GTK3/SDL2 runtimes.
+[Documentation index](README.md) · [Build and testing](BUILD_AND_TEST.md)
+
+**Platform:** Linux/X11 (including compatible Xwayland sessions). The v0.4 desktop uses native X11 and optional GTK3/SDL2 runtimes.
 
 ## Launch and load
 
