@@ -1,4 +1,6 @@
-# CipherGB_GBC — Build and Testing (v0.4)
+# CipherGB_GBC — Build and testing
+
+[Documentation index](README.md) · [User guide](USER_GUIDE.md)
 
 ## Prerequisites
 
@@ -9,9 +11,11 @@ sudo apt update
 sudo apt install build-essential cmake libx11-dev zlib1g-dev libsdl2-dev libgtk-3-0 libcairo2 xvfb xauth unzip python3
 ```
 
+On Ubuntu 24.04, use `libgtk-3-0t64` in place of `libgtk-3-0`.
+
 Requirements: C++17, CMake ≥ 3.16, X11 and zlib development libraries. SDL2 is dynamically loaded for gamepad and audio support. The GTK3 runtime is needed for the graphical File menu picker; command-line ROM loading does not require it. Headless builds do not require X11 or a display.
 
-## Production (no test binaries)
+## Build the emulator
 
 ```bash
 bash scripts/build-emulator.sh
