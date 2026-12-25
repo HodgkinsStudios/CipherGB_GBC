@@ -1,4 +1,6 @@
-# CipherGB_GBC — Architecture (v0.4)
+# CipherGB_GBC — Core architecture
+
+[Documentation index](README.md) · [Build and testing](BUILD_AND_TEST.md)
 
 **Target:** C++17, Linux/X11, two standalone shared-library cores with independent C ABIs.
 
@@ -16,11 +18,11 @@ The source tree builds `libCipherGB_Core.so` for the original monochrome Game Bo
 
 ## Frontend
 
-`src/frontend/Main.cpp` provides the X11 application and menu handling; `RomArchive` supports Store/Deflate ZIP archives; `DesktopStyle`, `Main` and `LogoData` implement the CipherNES-style X11 desktop with optional Cairo system typography, semantic themes and unified Preferences; `NativeChooser` isolates runtime GTK3 in a child process, `Controls` persists remaps, `Gamepad` dynamically loads SDL2 mapped/raw joystick support, and `AudioOutput` drives host PCM. `Capture` writes unscaled PNG/AVI from the existing public framebuffer and PCM APIs. `FrontendOptions` owns viewport, UI and host-speed configuration; `RuntimePaths` centralizes generated data, legacy fallback and collision-free path encoding for battery saves. `CartridgeOptions` validates explicit GBX metadata without modifying ROM files. Per-core channel masks operate only at PCM mixing, not the APU clocks or registers. `ciphergb[_c]_clone` (actual names `ciphergb_clone` / `ciphergbc_clone`) deep-copies mutable machine state and shares immutable cartridge bytes. The frontend owns a bounded deque of these opaque handles; it restores by replacing the active handle, drains stale audio and clears history on reset/load/core switch or relevant settings changes. Clones are same-process, same-library objects, not portable save-state files. Cartridge selection chooses the CGB core for color-only/color-capable cartridges or optionally for original GB ROMs in CGB compatibility mode.
+`src/frontend/Main.cpp` provides the X11 application and menu handling; `RomArchive` supports Store/Deflate ZIP archives; `DesktopStyle`, `Main` and `LogoData` implement the X11 desktop with optional Cairo system typography, semantic themes and unified Preferences; `NativeChooser` isolates runtime GTK3 in a child process, `Controls` persists remaps, `Gamepad` dynamically loads SDL2 mapped/raw joystick support, and `AudioOutput` drives host PCM. `Capture` writes unscaled PNG/AVI from the existing public framebuffer and PCM APIs. `FrontendOptions` owns viewport, UI and host-speed configuration; `RuntimePaths` centralizes generated data, legacy fallback and collision-free path encoding for battery saves. `CartridgeOptions` validates explicit GBX metadata without modifying ROM files. Per-core channel masks operate only at PCM mixing, not the APU clocks or registers. `ciphergb[_c]_clone` (actual names `ciphergb_clone` / `ciphergbc_clone`) deep-copies mutable machine state and shares immutable cartridge bytes. The frontend owns a bounded deque of these opaque handles; it restores by replacing the active handle, drains stale audio and clears history on reset/load/core switch or relevant settings changes. Clones are same-process, same-library objects, not portable save-state files. Cartridge selection chooses the CGB core for color-only/color-capable cartridges or optionally for original GB ROMs in CGB compatibility mode.
 
 ## Testing / source packages
 
-`tests/` contains 83 headless and 87 frontend-enabled registered CTests. CMake uses a Release build by default in the helper scripts; `CIPHER_BUILD_DMG_TICK_TRACE` is an opt-in diagnostic target and OFF by default. The Code::Blocks workspace uses the same maintained source boundaries. External ROM/BIOS files and local generated outputs are not included in source exports.
+`tests/` contains the native regression suite. The v0.4 build guide records 84 headless or 89 frontend-enabled CTests with Python 3 available. CMake uses a Release build by default in the helper scripts; `CIPHER_BUILD_DMG_TICK_TRACE` is an opt-in diagnostic target and OFF by default. The Code::Blocks workspace uses the same maintained source boundaries. External ROM/BIOS files and local generated outputs are not included in source exports.
 
 This architecture documents **implemented code**, not independent proof of cycle-level hardware correctness. For model-specific evidence, see [System audit](SYSTEM_COMPLETENESS_ACCURACY_AUDIT.md).
 
