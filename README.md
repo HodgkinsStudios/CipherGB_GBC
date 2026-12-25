@@ -31,7 +31,7 @@ Startup results are from v0.3; sound and regression results are from v0.4 verifi
 
 **Source version:** v0.4.
 
-**Platform support:** Linux (x86-64, X11 or XWayland).
+**Platform support:** Linux (available), Windows and macOS (coming soon).
 
 ## Release highlights — v0.4
 
